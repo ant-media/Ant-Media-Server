@@ -390,6 +390,7 @@ public class AppSettings implements Serializable {
 	 * For instance assume that there is adaptive bitrate with 480p and incoming stream is 720p
 	 * Then if this setting is true, there are two bitrates for playing 720p and 480p,
 	 * In this case if this setting is false, there is one bitrate for playing that is 480p
+	 * The original is offered in H264 when H264 is enabled, otherwise in the publisher's codec if that codec is enabled
 	 */
 	@Value ( "${useOriginalWebRTCEnabled:false}" )
 	private boolean useOriginalWebRTCEnabled=false;
