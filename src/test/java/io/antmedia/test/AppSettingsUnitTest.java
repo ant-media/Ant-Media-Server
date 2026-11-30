@@ -551,6 +551,7 @@ public class AppSettingsUnitTest {
 		assertEquals(0, appSettings.getGopSize());
 		assertEquals("", appSettings.getJwksURL());
         assertFalse(appSettings.isWebRTCTcpCandidatesEnabled());
+        assertThat(appSettings.getWebRTCPacerBurstIntervalMs()).isZero();
         assertFalse(appSettings.isForceAspectRatioInTranscoding());
 		assertEquals(2000, appSettings.getEndpointHealthCheckPeriodMs());
         assertFalse(appSettings.isAcceptOnlyStreamsInDataStore());
