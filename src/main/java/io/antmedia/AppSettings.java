@@ -1515,6 +1515,13 @@ public class AppSettings implements Serializable {
 	private String clusterCommunicationKey = RandomStringUtils.secure().nextAlphanumeric(32);
 
 	/**
+	 * Set to true when {@code <APP_DIR>/streams} is shared between cluster nodes.
+	 * Non-origin nodes then serve files from it and never download or delete them.
+	 */
+	@Value("${clusterSharedStreamsFolder:false}")
+	private boolean clusterSharedStreamsFolder = false;
+
+	/**
 	 * Enables the ID3 Tag support for HLS
 	 */
 	@Value("${id3TagEnabled:false}")
