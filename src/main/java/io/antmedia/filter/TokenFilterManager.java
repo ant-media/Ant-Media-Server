@@ -194,6 +194,13 @@ public class TokenFilterManager extends AbstractFilter   {
 			}
 		}
 
+		if (requestURI.matches(".*_[0-9]+_init\\.mp4$")) {
+			String resourceName = requestURI.substring(requestURI.lastIndexOf('/') + 1);
+			String nameWithoutInitSuffix = resourceName.substring(0, resourceName.length() - "_init.mp4".length());
+			String streamName = nameWithoutInitSuffix.substring(0, nameWithoutInitSuffix.lastIndexOf('_'));
+			return getStreamId("/streams/" + streamName + ".m3u8", suffixFormat);
+		}
+
 		if(requestURI.contains("m4s") || requestURI.contains("mpd")) {
 			startIndex = requestURI.indexOf("/");
 			endIndex = requestURI.lastIndexOf("/");
