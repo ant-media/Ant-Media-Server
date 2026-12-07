@@ -48,6 +48,7 @@ import org.red5.server.Launcher;
 import org.red5.server.api.IServer;
 import org.red5.server.api.listeners.IScopeListener;
 import org.red5.server.api.scope.IScope;
+import org.red5.server.api.scope.ScopeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
@@ -242,6 +243,10 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 	private int appMetricsHistorySize = 2880;
 	private long appMetricsTimerId = -1;
 	private final Map<String, Queue<AppSample>> appMetricsHistory = new ConcurrentHashMap<>();
+	// Live streams of all apps from the last app sample, cluster-wide like the counts it sums, so the
+	// resource history's live series matches applications-info. -1 while the app sampler is off or
+	// has not run yet: the resource history falls back to this node's streams then.
+	private volatile int allAppsLiveStreams = -1;
 
 	// Per-stream metric history, keyed app -> streamId. Push-fed from setQualityParameters on each
 	// quality update (~STAT_UPDATE_PERIOD_MS), so no timer here; in-memory only (lost on restart).
@@ -889,7 +894,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 		historyTimerId = getVertx().setPeriodic(historySamplePeriod, l -> sampleResourceHistory());
 	}
 
-	private void sampleResourceHistory() {
+	void sampleResourceHistory() {
 		try {
 			sampleNetwork();
 
@@ -897,13 +902,14 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 			long availableMemory = SystemUtils.osAvailableMemory();
 			long usedMemory = availableMemory > 0 && availableMemory < totalMemory
 					? totalMemory - availableMemory : SystemUtils.osInUsePhysicalMemory();
+			int liveStreams = allAppsLiveStreams;
 			resourceHistory.offer(new ResourceSample(
 					cpuLoad,
 					percent(usedMemory, totalMemory),
 					percent(SystemUtils.osHDInUseSpace(null), SystemUtils.osHDTotalSpace(null)),
 					percent(SystemUtils.jvmInUseMemory(), SystemUtils.jvmMaxMemory()),
 					getDBQueryAverageTimeMs(),
-					getLocalLiveStreamCount(),
+					liveStreams >= 0 ? liveStreams : getLocalLiveStreamCount(),
 					(int) Math.round(netOutMbps),
 					(int) Math.round(netInMbps)));
 			while (resourceHistory.size() > historySize) {
@@ -1034,8 +1040,13 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 		}, true);
 	}
 
-	private void sampleAppMetrics() {
+	void sampleAppMetrics() {
+		int liveStreams = 0;
 		for (IScope scope : scopes) {
+			// a room scope (rtmp://host/app/room) shares its app's data store, it would count the app twice
+			if (scope.getType() != ScopeType.APPLICATION) {
+				continue;
+			}
 			try {
 				AntMediaApplicationAdapter adaptor = getAppAdaptor(scope.getContext().getApplicationContext());
 				String appName = scope.getName();
@@ -1044,6 +1055,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 					continue;
 				}
 				AppSample sample = new AppSample(dataStore.getTotalViewersCount(), (int) dataStore.getActiveBroadcastCount());
+				liveStreams += sample.streams;
 				Queue<AppSample> ring = appMetricsHistory.computeIfAbsent(appName, k -> new ConcurrentLinkedQueue<>());
 				ring.offer(sample);
 				while (ring.size() > appMetricsHistorySize) {
@@ -1054,6 +1066,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 				logger.warn("Cannot sample app metrics for {}: {}", scope.getName(), e.getMessage());
 			}
 		}
+		allAppsLiveStreams = liveStreams;
 	}
 
 	@Override
