@@ -2786,7 +2786,8 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 			for (Iterator iterator = broadcast.getEndPointList().iterator(); iterator.hasNext();) 
 			{
 				Endpoint endpoint = (Endpoint) iterator.next();
-				String statusUpdate = endpointStatusUpdateMap.getOrDefault(endpoint.getEndpointUrl(), null);
+				// blank legacy entry: CHM NPEs on null key and would drop status of the sibling endpoints
+				String statusUpdate = endpoint.getEndpointUrl() != null ? endpointStatusUpdateMap.get(endpoint.getEndpointUrl()) : null;
 				if (statusUpdate != null) {
 					endpoint.setStatus(statusUpdate);
 				}

@@ -1,5 +1,9 @@
 package io.antmedia.datastore.db.types;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.google.gson.annotations.SerializedName;
+
+import dev.morphia.annotations.AlsoLoad;
 import dev.morphia.annotations.Entity;
 import dev.morphia.annotations.Id;
 import io.antmedia.muxer.IAntMediaStreamHandler;
@@ -27,6 +31,10 @@ public class Endpoint {
      * RTMP Or SRT URL of the endpoint
      */
     @Schema(description = "RTMP or SRT URL of the endpoint")
+    // records written before 2.17.1 have only rtmpUrl, 3.0 dropped that field and lost their URLs
+    @SerializedName(value = "endpointUrl", alternate = "rtmpUrl")
+    @AlsoLoad("rtmpUrl")
+    @JsonAlias("rtmpUrl")
     private String endpointUrl;
 
     /**

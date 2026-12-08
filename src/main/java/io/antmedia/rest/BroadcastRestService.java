@@ -614,9 +614,12 @@ public class BroadcastRestService extends RestServiceBase{
 		{
 
 			Endpoint endpoint = getEndpointMuxerFromList(endpointServiceId, broadcast);
-			if (endpoint != null && endpoint.getEndpointUrl() != null) {
+			if (endpoint != null) {
 				rtmpUrl = endpoint.getEndpointUrl();
 				result = removeRTMPEndpointProcess(broadcast, endpoint, resolutionHeight, id);
+			}
+			else {
+				result.setMessage("Endpoint is not found with service id: " + endpointServiceId);
 			}
 		}
 		if (logger.isInfoEnabled())
@@ -630,7 +633,8 @@ public class BroadcastRestService extends RestServiceBase{
 	private Result removeRTMPEndpointProcess(Broadcast broadcast, Endpoint endpoint, int resolutionHeight, String id) {
 		Result result;
 
-		if (IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING.equals(broadcast.getStatus()))
+		// no URL = nothing to stop, and stopEndpointStreaming(null) NPEs on statusMap
+		if (IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING.equals(broadcast.getStatus()) && endpoint.getEndpointUrl() != null)
 		{
 			result = processEndpoint(broadcast.getStreamId(), broadcast.getOriginAdress(), endpoint.getEndpointUrl(), false, resolutionHeight);
 			if (result.isSuccess())
@@ -651,7 +655,7 @@ public class BroadcastRestService extends RestServiceBase{
 		Endpoint endpoint = null;
 		for(Endpoint selectedEndpoint: broadcast.getEndPointList())
 		{
-			if(selectedEndpoint.getEndpointServiceId().equals(endpointServiceId)) {
+			if(endpointServiceId.equals(selectedEndpoint.getEndpointServiceId())) {
 				endpoint = selectedEndpoint;
 			}
 		}
