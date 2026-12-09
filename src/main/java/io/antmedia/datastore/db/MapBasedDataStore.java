@@ -9,7 +9,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -186,28 +185,10 @@ public abstract class MapBasedDataStore extends DataStore
 		boolean result = false;
 		synchronized (this) {
 			if (id != null && endpoint != null) {
-
 				Broadcast broadcast = getBroadcastFromMap(id);
-				if (broadcast != null) {
-
-					List<Endpoint> endPointList = broadcast.getEndPointList();
-					if (endPointList != null) {
-						String targetKey = checkRTMPUrl ? endpoint.getEndpointUrl() : endpoint.getEndpointServiceId();
-						for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-							Endpoint endpointItem = iterator.next();
-							String itemKey = checkRTMPUrl ? endpointItem.getEndpointUrl() : endpointItem.getEndpointServiceId();
-							if (Objects.equals(itemKey, targetKey)) {
-								iterator.remove();
-								result = true;
-								break;
-							}
-						}
-
-						if (result) {
-							broadcast.setEndPointList(endPointList);
-							setBroadcastToMap(broadcast, id);
-						}
-					}
+				if (broadcast != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl)) {
+					setBroadcastToMap(broadcast, id);
+					result = true;
 				}
 			}
 		}

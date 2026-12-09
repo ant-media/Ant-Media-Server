@@ -10,9 +10,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -432,31 +430,16 @@ public class MongoStore extends DataStore {
 
 			if (id != null && endpoint != null)
 			{
-				String targetKey = checkRTMPUrl ? endpoint.getEndpointUrl() : endpoint.getEndpointServiceId();
-				if(cachedBroadcast != null)
-				{
-					List<Endpoint> endPointList = cachedBroadcast.getEndPointList();
-					if (endPointList != null && !endPointList.isEmpty()) {
-						for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-							Endpoint endpointItem = iterator.next();
-							String itemKey = checkRTMPUrl ? endpointItem.getEndpointUrl() : endpointItem.getEndpointServiceId();
-							if (Objects.equals(itemKey, targetKey)) {
-								iterator.remove();
-								result = true;
-								break;
-							}
-						}
-					}
+				if (cachedBroadcast != null) {
+					cachedBroadcast.removeEndpoint(endpoint, checkRTMPUrl);
 				}
-
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, id));
 
 				// match one key, not the whole subdocument: legacy docs carry rtmpUrl and never equal a decoded Endpoint.
 				// endpointServiceId is @Id, so it is stored as _id
-				String keyField = checkRTMPUrl ? "endpointUrl" : "_id";
-				Update<Broadcast> update = query.update(UpdateOperators.pull("endPointList", Filters.eq(keyField, targetKey)));
-
-				result = update.execute().getModifiedCount() == 1;
+				Filter keyFilter = checkRTMPUrl ? Filters.eq("endpointUrl", endpoint.getEndpointUrl()) : Filters.eq("_id", endpoint.getEndpointServiceId());
+				result = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, id))
+						.update(new UpdateOptions(), UpdateOperators.pull("endPointList", keyFilter))
+						.getModifiedCount() == 1;
 			}
 		}
 		recordQueryDuration(startTime, "removeEndpoint");

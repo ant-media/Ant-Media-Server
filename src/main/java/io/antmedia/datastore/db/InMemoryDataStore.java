@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -134,25 +133,8 @@ public class InMemoryDataStore extends DataStore {
 
 	@Override
 	public boolean removeEndpoint(String id, Endpoint endpoint, boolean checkRTMPUrl) {
-		boolean result = false;
 		Broadcast broadcast = broadcastMap.get(id);
-		if (broadcast != null && endpoint != null) {
-			List<Endpoint> endPointList = broadcast.getEndPointList();
-			if (endPointList != null) {
-				String targetKey = checkRTMPUrl ? endpoint.getEndpointUrl() : endpoint.getEndpointServiceId();
-				for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-					Endpoint endpointItem = iterator.next();
-					String itemKey = checkRTMPUrl ? endpointItem.getEndpointUrl() : endpointItem.getEndpointServiceId();
-					if (Objects.equals(itemKey, targetKey)) {
-						iterator.remove();
-						result = true;
-						break;
-					}
-				}
-
-			}
-		}
-		return result;
+		return broadcast != null && endpoint != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl);
 	}
 
 	@Override
