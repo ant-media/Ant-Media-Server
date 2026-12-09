@@ -33,6 +33,7 @@ import java.security.Security;
 import java.security.Signature;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -44,6 +45,8 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -118,12 +121,23 @@ public class SslConfigurator {
 	private static final long RESTART_DELAY_MS = 2000;
 	private static final long SHUTDOWN_TIMEOUT_MS = 10000;
 
+	private static final String AUTO_RENEWAL = "server.ssl_auto_renewal";
+	private static final LocalTime RENEWAL_TIME = LocalTime.of(3, 0);
+	private static final long RENEWAL_PERIOD_MS = 24 * 60 * 60 * 1000L;
+	private static final long RENEWAL_STARTUP_DELAY_MS = 60 * 1000L;
+	private static final int RENEWAL_MAX_RETRY_COUNT = 3;
+	private static final long RENEWAL_RETRY_DELAY_MS = 15 * 60 * 1000L;
+
 	private static final AtomicBoolean running = new AtomicBoolean(false);
 	private static final SecureRandom random = new SecureRandom();
 
 	private final ServerSettings serverSettings;
 
 	private String challengePortError;
+
+	private boolean autoRenewal;
+
+	private ScheduledExecutorService renewalScheduler;
 
 	// -Dacme.server=acme://letsencrypt.org/staging for testing without rate limits
 	private final String acmeServer = System.getProperty("acme.server", "acme://letsencrypt.org");
@@ -137,6 +151,8 @@ public class SslConfigurator {
 			return new Result(false, "SSL configuration is already in progress");
 		}
 		logger.info("SSL configuration with configuration type {} has started.", type);
+		// only a certificate the server orders itself is renewed, an uploaded one is left to its owner
+		autoRenewal = type != SslConfigurationType.CUSTOM_CERTIFICATE;
 		boolean installed = false;
 		try {
 			checkFilesWritable();
@@ -164,6 +180,62 @@ public class SslConfigurator {
 			if (!installed) {
 				running.set(false);
 			}
+		}
+	}
+
+	// replaces the antmedia-ssl-renew timer: checked every day at 03:00, and after a start for servers that are off at night
+	public void startAutoRenewal() {
+		renewalScheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+			Thread thread = new Thread(task, "ssl-renewal");
+			thread.setDaemon(true);
+			return thread;
+		});
+		long untilRenewalTime = Math.floorMod(Duration.between(LocalTime.now(), RENEWAL_TIME).toMillis(), RENEWAL_PERIOD_MS);
+		renewalScheduler.schedule(() -> renewCertificate(0), RENEWAL_STARTUP_DELAY_MS, TimeUnit.MILLISECONDS);
+		renewalScheduler.scheduleAtFixedRate(() -> renewCertificate(0), untilRenewalTime, RENEWAL_PERIOD_MS, TimeUnit.MILLISECONDS);
+		logger.info("SSL auto renewal is started, the Let's Encrypt certificate is checked in {} seconds and then every day at {}",
+				RENEWAL_STARTUP_DELAY_MS / 1000, RENEWAL_TIME);
+	}
+
+	// a renewal is the own domain setup run again for the installed domain
+	private void renewCertificate(int retryCount) {
+		try {
+			PreferenceStore properties = new PreferenceStore(RED5_PROPERTIES);
+			// servers set up by enable_ssl.sh do not have this property, their certbot certificates are renewed too
+			if ("false".equals(properties.get(AUTO_RENEWAL))) {
+				logger.info("SSL auto renewal: the certificate is uploaded, it is not renewed by the server");
+				return;
+			}
+			// keystore password is the domain of the installed certificate, the old renewal script read it from here too
+			String domain = properties.get("rtmps.keystorepass");
+			X509Certificate certificate = getLetsEncryptCertificate(domain);
+			if (certificate == null) {
+				logger.info("SSL auto renewal: there is no Let's Encrypt certificate to renew");
+				return;
+			}
+			if (!isRenewalDue(certificate)) {
+				logger.info("SSL auto renewal: certificate of {} is valid until {}, it is not time to renew it", domain, certificate.getNotAfter());
+				return;
+			}
+			logger.info("SSL auto renewal: certificate of {} expires on {}, renewing it", domain, certificate.getNotAfter());
+			Result result = configure(SslConfigurationType.CUSTOM_DOMAIN, domain, null, null, null);
+			if (result.isSuccess()) {
+				logger.info("SSL auto renewal: certificate of {} is renewed", domain);
+				restartServer();
+			}
+			else if (retryCount < RENEWAL_MAX_RETRY_COUNT) {
+				logger.warn("SSL auto renewal: certificate of {} is not renewed, retry {} of {} is in {} minutes. {}", domain, retryCount + 1,
+						RENEWAL_MAX_RETRY_COUNT, RENEWAL_RETRY_DELAY_MS / 60000, result.getMessage());
+				renewalScheduler.schedule(() -> renewCertificate(retryCount + 1), RENEWAL_RETRY_DELAY_MS, TimeUnit.MILLISECONDS);
+			}
+			else {
+				logger.error("SSL auto renewal: certificate of {} is not renewed after {} retries, it expires on {}. The next try is at the daily check. {}",
+						domain, RENEWAL_MAX_RETRY_COUNT, certificate.getNotAfter(), result.getMessage());
+			}
+		}
+		catch (Throwable e) {
+			// anything thrown out of here would stop the daily schedule
+			logger.error("SSL auto renewal check failed {}", ExceptionUtils.getStackTrace(e));
 		}
 	}
 
@@ -267,6 +339,7 @@ public class SslConfigurator {
 	}
 
 	private HttpServer startChallengeServer() throws IOException {
+		challengePortError = null;
 		HttpServer challengeServer;
 		try {
 			challengeServer = HttpServer.create(new InetSocketAddress(CHALLENGE_PORT), 0);
@@ -293,24 +366,43 @@ public class SslConfigurator {
 	}
 
 	private boolean isLetsEncryptCertificateValid(String domain) {
+		X509Certificate certificate = getLetsEncryptCertificate(domain);
+		if (certificate == null || isRenewalDue(certificate)) {
+			return false;
+		}
+		try {
+			PrivateKey key = new PEMFile(PRIVATE_KEY, new ByteArrayInputStream(Files.readAllBytes(Paths.get(PRIVATE_KEY))), null, null).getPrivateKey();
+			// staging certificates are not trusted, never reuse them
+			return !certificate.getIssuerX500Principal().getName().contains("STAGING") && key != null && keyMatches(key, certificate)
+					&& Files.isRegularFile(Paths.get(CHAIN));
+		}
+		catch (Exception e) {
+			logger.debug("Certificate of {} can not be reused: {}", domain, e.getMessage());
+			return false;
+		}
+	}
+
+	// the certificate in conf if Let's Encrypt gave it for this domain, otherwise null
+	private static X509Certificate getLetsEncryptCertificate(String domain) {
 		try {
 			X509Certificate certificate = new PEMFile(FULL_CHAIN, new ByteArrayInputStream(Files.readAllBytes(Paths.get(FULL_CHAIN))), null, null)
 					.getCertificates().get(0);
-			PrivateKey key = new PEMFile(PRIVATE_KEY, new ByteArrayInputStream(Files.readAllBytes(Paths.get(PRIVATE_KEY))), null, null).getPrivateKey();
-			String issuer = certificate.getIssuerX500Principal().getName();
 			Collection<List<?>> names = certificate.getSubjectAlternativeNames();
 			boolean coversDomain = names != null && names.stream()
-					.anyMatch(name -> Integer.valueOf(2).equals(name.get(0)) && domain.equalsIgnoreCase(String.valueOf(name.get(1))));
-			long lifetime = certificate.getNotAfter().getTime() - certificate.getNotBefore().getTime();
-			long left = certificate.getNotAfter().getTime() - System.currentTimeMillis();
-			// staging certificates are not trusted, never reuse them
-			return issuer.contains("Let's Encrypt") && !issuer.contains("STAGING") && coversDomain && left > lifetime / 3
-					&& key != null && keyMatches(key, certificate) && Files.isRegularFile(Paths.get(CHAIN));
+					.anyMatch(name -> Integer.valueOf(2).equals(name.get(0)) && String.valueOf(name.get(1)).equalsIgnoreCase(domain));
+			return certificate.getIssuerX500Principal().getName().contains("Let's Encrypt") && coversDomain ? certificate : null;
 		}
 		catch (Exception e) {
-			logger.debug("There is no reusable certificate for {}: {}", domain, e.getMessage());
-			return false;
+			logger.debug("There is no Let's Encrypt certificate for {}: {}", domain, e.getMessage());
+			return null;
 		}
+	}
+
+	// like certbot, a certificate is renewed when a third of its lifetime is left
+	private static boolean isRenewalDue(X509Certificate certificate) {
+		long lifetime = certificate.getNotAfter().getTime() - certificate.getNotBefore().getTime();
+		long left = certificate.getNotAfter().getTime() - System.currentTimeMillis();
+		return left <= lifetime / 3;
 	}
 
 	private void orderCertificate(String domain) throws Exception {
@@ -481,6 +573,7 @@ public class SslConfigurator {
 		properties.setProperty("rtmps.enabled", "true");
 		properties.setProperty("rtmps.keystorepass", domain);
 		properties.setProperty("rtmps.truststorepass", domain);
+		properties.setProperty(AUTO_RENEWAL, String.valueOf(autoRenewal));
 		ByteArrayOutputStream propertiesBytes = new ByteArrayOutputStream();
 		properties.store(propertiesBytes, null);
 

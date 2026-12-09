@@ -52,6 +52,8 @@ import io.antmedia.datastore.db.DataStoreFactory;
 import io.antmedia.console.plugin.PluginService;
 import io.antmedia.filter.JWTFilter;
 import io.antmedia.filter.TokenFilterManager;
+import io.antmedia.security.SslConfigurator;
+import io.antmedia.settings.ServerSettings;
 import io.vertx.core.Vertx;
 import jakarta.annotation.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -115,6 +117,8 @@ public class AdminApplication extends MultiThreadedApplicationAdapter {
 		warDeployer = (WarDeployer) app.getContext().getBean("warDeployer");
 
 		pluginService.scanInstalledPlugins();
+
+		new SslConfigurator((ServerSettings) app.getContext().getBean(ServerSettings.BEAN_NAME)).startAutoRenewal();
 
 		if(isCluster) {
 			clusterNotifier = (IClusterNotifier) app.getContext().getBean(IClusterNotifier.BEAN_NAME);
