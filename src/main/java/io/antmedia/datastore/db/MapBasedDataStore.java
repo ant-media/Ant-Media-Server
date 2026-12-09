@@ -185,32 +185,10 @@ public abstract class MapBasedDataStore extends DataStore
 		boolean result = false;
 		synchronized (this) {
 			if (id != null && endpoint != null) {
-
 				Broadcast broadcast = getBroadcastFromMap(id);
-				if (broadcast != null) {
-
-					List<Endpoint> endPointList = broadcast.getEndPointList();
-					if (endPointList != null) {
-						for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-							Endpoint endpointItem = iterator.next();
-							if (checkRTMPUrl) {
-								if (endpointItem.getEndpointUrl().equals(endpoint.getEndpointUrl())) {
-									iterator.remove();
-									result = true;
-									break;
-								}
-							} else if (endpointItem.getEndpointServiceId().equals(endpoint.getEndpointServiceId())) {
-								iterator.remove();
-								result = true;
-								break;
-							}
-						}
-
-						if (result) {
-							broadcast.setEndPointList(endPointList);
-							setBroadcastToMap(broadcast, id);
-						}
-					}
+				if (broadcast != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl)) {
+					setBroadcastToMap(broadcast, id);
+					result = true;
 				}
 			}
 		}

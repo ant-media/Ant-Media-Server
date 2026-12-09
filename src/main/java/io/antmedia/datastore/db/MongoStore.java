@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -431,33 +430,16 @@ public class MongoStore extends DataStore {
 
 			if (id != null && endpoint != null)
 			{
-				if(cachedBroadcast != null)
-				{
-					List<Endpoint> endPointList = cachedBroadcast.getEndPointList();
-					if (endPointList != null && !endPointList.isEmpty()) {
-						for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-							Endpoint endpointItem = iterator.next();
-							if(checkRTMPUrl) {
-								if (endpointItem.getEndpointUrl().equals(endpoint.getEndpointUrl())) {
-									iterator.remove();
-									result = true;
-									break;
-								}
-							}
-							else if (endpointItem.getEndpointServiceId().equals(endpoint.getEndpointServiceId())) {
-								iterator.remove();
-								result = true;
-								break;
-							}
-						}
-					}
+				if (cachedBroadcast != null) {
+					cachedBroadcast.removeEndpoint(endpoint, checkRTMPUrl);
 				}
 
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, id));
-
-				Update<Broadcast> update = query.update(UpdateOperators.pullAll("endPointList", Arrays.asList(endpoint)));
-
-				result = update.execute().getModifiedCount() == 1;
+				// match one key, not the whole subdocument: legacy docs carry rtmpUrl and never equal a decoded Endpoint.
+				// endpointServiceId is @Id, so it is stored as _id
+				Filter keyFilter = checkRTMPUrl ? Filters.eq("endpointUrl", endpoint.getEndpointUrl()) : Filters.eq("_id", endpoint.getEndpointServiceId());
+				result = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, id))
+						.update(new UpdateOptions(), UpdateOperators.pull("endPointList", keyFilter))
+						.getModifiedCount() == 1;
 			}
 		}
 		recordQueryDuration(startTime, "removeEndpoint");

@@ -133,30 +133,8 @@ public class InMemoryDataStore extends DataStore {
 
 	@Override
 	public boolean removeEndpoint(String id, Endpoint endpoint, boolean checkRTMPUrl) {
-		boolean result = false;
 		Broadcast broadcast = broadcastMap.get(id);
-		if (broadcast != null && endpoint != null) {
-			List<Endpoint> endPointList = broadcast.getEndPointList();
-			if (endPointList != null) {
-				for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-					Endpoint endpointItem = iterator.next();
-					if(checkRTMPUrl) {
-						if (endpointItem.getEndpointUrl().equals(endpoint.getEndpointUrl())) {
-							iterator.remove();
-							result = true;
-							break;
-						}
-					}
-					else if (endpointItem.getEndpointServiceId().equals(endpoint.getEndpointServiceId())) {
-						iterator.remove();
-						result = true;
-						break;
-					}
-				}
-
-			}
-		}
-		return result;
+		return broadcast != null && endpoint != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl);
 	}
 
 	@Override

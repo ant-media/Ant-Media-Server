@@ -2,6 +2,7 @@ package io.antmedia.datastore.db.types;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
@@ -670,6 +671,12 @@ public class Broadcast {
 
 	public void setEndPointList(List<Endpoint> endPointList) {
 		this.endPointList = endPointList;
+	}
+
+	public boolean removeEndpoint(Endpoint endpoint, boolean checkRTMPUrl) {
+		return endPointList != null && endPointList.removeIf(item -> checkRTMPUrl
+				? Objects.equals(item.getEndpointUrl(), endpoint.getEndpointUrl())
+				: Objects.equals(item.getEndpointServiceId(), endpoint.getEndpointServiceId()));
 	}
 
 	public boolean isIs360() {
