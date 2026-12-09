@@ -4,7 +4,7 @@
 #
 # -g: Use global(Public) IP in network communication. Its value can be true or false. Default value is false.
 #
-# -s: Use Public IP as server name. Its value can be true or false. Default value is false.
+# -s: Use Public IP as server name. Its value can be true or false. false clears the server name. Without -s the server name is left as it is.
 #
 # -r: Replace candidate address with server name. Its value can be true or false. Default value is false
 #
@@ -47,7 +47,7 @@ fi
 source $RED5_HOME/conf/functions.sh
 
 USE_GLOBAL_IP=false
-USE_PUBLIC_IP_AS_SERVER_NAME=false
+USE_PUBLIC_IP_AS_SERVER_NAME=
 REPLACE_CANDIDATE_ADDRESS_WITH_SERVER_NAME=false
 SERVER_MODE=
 DB_URL=
@@ -93,13 +93,15 @@ fi
 sed -i $SED_COMPATIBILITY 's/useGlobalIp=.*/useGlobalIp='$USE_GLOBAL_IP'/' $RED5_HOME/conf/red5.properties
 
 ################################################
-# Set server name
-SERVER_ADDRESS=
-if [ "$USE_PUBLIC_IP_AS_SERVER_NAME" = "true" ]; then
-  # get server public ip address
-  SERVER_ADDRESS=`curl -s http://checkip.amazonaws.com`
+# Set server name, only with -s so the domain written by the SSL setup stays after a restart
+if [ -n "$USE_PUBLIC_IP_AS_SERVER_NAME" ]; then
+  SERVER_ADDRESS=
+  if [ "$USE_PUBLIC_IP_AS_SERVER_NAME" = "true" ]; then
+    # get server public ip address
+    SERVER_ADDRESS=`curl -s http://checkip.amazonaws.com`
+  fi
+  sed -i $SED_COMPATIBILITY 's/server.name=.*/server.name='$SERVER_ADDRESS'/' $RED5_HOME/conf/red5.properties
 fi
-sed -i $SED_COMPATIBILITY 's/server.name=.*/server.name='$SERVER_ADDRESS'/' $RED5_HOME/conf/red5.properties
 ################################################
 
 ################################################

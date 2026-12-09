@@ -17,6 +17,7 @@ import io.antmedia.datastore.db.types.User;
 import io.antmedia.datastore.db.types.UserType;
 import io.antmedia.licence.ILicenceService;
 import io.antmedia.rest.model.Result;
+import io.antmedia.security.SslConfigurator;
 import io.antmedia.settings.ServerSettings;
 import io.antmedia.statistic.IStatsCollector;
 import io.antmedia.statistic.StatsCollector;
@@ -35,6 +36,7 @@ import org.junit.rules.TestRule;
 import org.junit.rules.TestWatcher;
 import org.junit.runner.Description;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import org.red5.server.api.scope.IScope;
 import org.springframework.context.ApplicationContext;
 import org.springframework.web.context.WebApplicationContext;
@@ -837,132 +839,133 @@ public class ConsoleRestV2UnitTest {
 	void testConfigureSSL()
 	{
 		RestServiceV2 restServiceSpy = spy(restService);
-		AdminApplication adminApp = mock(AdminApplication.class);
-		doReturn(adminApp).when(restServiceSpy).getApplication();
-		when(adminApp.runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class))).thenReturn(true);
+		try (MockedConstruction<SslConfigurator> sslConfigurators = mockConstruction(SslConfigurator.class,
+				(sslConfigurator, context) -> when(sslConfigurator.configure(any(), any(), any(), any(), any())).thenReturn(new Result(true))))
+		{
 
-		Result result = restServiceSpy.configureSsl(null, null, null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, never()).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
+			Result result = restServiceSpy.configureSsl(null, null, null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals(0, sslConfigurators.constructed().size());
 
-		result = restServiceSpy.configureSsl(null, "", null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, never()).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
+			result = restServiceSpy.configureSsl(null, "", null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals(0, sslConfigurators.constructed().size());
 
-		result = restServiceSpy.configureSsl("", "", null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, never()).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
+			result = restServiceSpy.configureSsl("", "", null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals(0, sslConfigurators.constructed().size());
 		
-		result = restServiceSpy.configureSsl("example.com", "", null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, never()).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-
-		result = restServiceSpy.configureSsl("", "ANTMEDIA_SUBDOMAIN", null, null, null, null, null, null);
-		assertTrue(result.isSuccess());
-		verify(adminApp, times(1)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-
-		result = restServiceSpy.configureSsl("", "CUSTOM_DOMAIN", null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, times(1)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-		result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_DOMAIN", null, null, null, null, null, null);
-		assertTrue(result.isSuccess());
-		verify(adminApp, times(2)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-		//ignores the given domain name
-		result = restServiceSpy.configureSsl("http://example.com", "ANTMEDIA_SUBDOMAIN", null, null, null, null, null, null);
-		assertTrue(result.isSuccess());
-		verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-
-		result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", null, null, null, null, null, null);
-		assertFalse(result.isSuccess());
-		verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-
-		try {
-				
-			InputStream fullChainInputStream = new FileInputStream("src/test/resources/test.properties");
-
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, null, null, null, null, null);
+			result = restServiceSpy.configureSsl("example.com", "", null, null, null, null, null, null);
 			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			FormDataContentDisposition fullChainFileContent = mock(FormDataContentDisposition.class);
-			when(fullChainFileContent.getFileName()).thenReturn(null);
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(fullChainFileContent.getFileName()).thenReturn("");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(fullChainFileContent.getFileName()).thenReturn("fullchain.pem");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			
-			//private key file
-			InputStream privateKeyFileInputStream = new FileInputStream("src/test/resources/test.properties");
+			assertEquals(0, sslConfigurators.constructed().size());
 
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, null, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			FormDataContentDisposition privateFileContent = mock(FormDataContentDisposition.class);
-			when(privateFileContent.getFileName()).thenReturn(null);
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(privateFileContent.getFileName()).thenReturn("");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(privateFileContent.getFileName()).thenReturn("fullchain.pem");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-		
-			
-			//chain file
-			
-			InputStream chainFileInputStream = new FileInputStream("src/test/resources/test.properties");
 
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, null);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			FormDataContentDisposition chainFileContent = mock(FormDataContentDisposition.class);
-			when(chainFileContent.getFileName()).thenReturn(null);
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(chainFileContent.getFileName()).thenReturn("");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
-			assertFalse(result.isSuccess());
-			verify(adminApp, times(3)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
-			
-			when(chainFileContent.getFileName()).thenReturn("fullchain.pem");
-			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
+			result = restServiceSpy.configureSsl("", "ANTMEDIA_SUBDOMAIN", null, null, null, null, null, null);
 			assertTrue(result.isSuccess());
-			verify(adminApp, times(4)).runConfiguredCommand(eq(AdminApplication.ENABLE_SSL_COMMAND), any(String[].class));
+			assertEquals(1, sslConfigurators.constructed().size());
+
+
+			result = restServiceSpy.configureSsl("", "CUSTOM_DOMAIN", null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals(1, sslConfigurators.constructed().size());
+
+			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_DOMAIN", null, null, null, null, null, null);
+			assertTrue(result.isSuccess());
+			assertEquals(2, sslConfigurators.constructed().size());
+
+			//ignores the given domain name
+			result = restServiceSpy.configureSsl("http://example.com", "ANTMEDIA_SUBDOMAIN", null, null, null, null, null, null);
+			assertTrue(result.isSuccess());
+			assertEquals(3, sslConfigurators.constructed().size());
+
+
+			result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals(3, sslConfigurators.constructed().size());
+
+			try {
+				
+				InputStream fullChainInputStream = new FileInputStream("src/test/resources/test.properties");
+
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, null, null, null, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				FormDataContentDisposition fullChainFileContent = mock(FormDataContentDisposition.class);
+				when(fullChainFileContent.getFileName()).thenReturn(null);
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(fullChainFileContent.getFileName()).thenReturn("");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(fullChainFileContent.getFileName()).thenReturn("fullchain.pem");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, null, null, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+			
+				//private key file
+				InputStream privateKeyFileInputStream = new FileInputStream("src/test/resources/test.properties");
+
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, null, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				FormDataContentDisposition privateFileContent = mock(FormDataContentDisposition.class);
+				when(privateFileContent.getFileName()).thenReturn(null);
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(privateFileContent.getFileName()).thenReturn("");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(privateFileContent.getFileName()).thenReturn("fullchain.pem");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, null, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+		
+			
+				//chain file
+			
+				InputStream chainFileInputStream = new FileInputStream("src/test/resources/test.properties");
+
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, null);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				FormDataContentDisposition chainFileContent = mock(FormDataContentDisposition.class);
+				when(chainFileContent.getFileName()).thenReturn(null);
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(chainFileContent.getFileName()).thenReturn("");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
+				assertFalse(result.isSuccess());
+				assertEquals(3, sslConfigurators.constructed().size());
+			
+				when(chainFileContent.getFileName()).thenReturn("fullchain.pem");
+				result = restServiceSpy.configureSsl("http://example.com", "CUSTOM_CERTIFICATE", fullChainInputStream, fullChainFileContent, privateKeyFileInputStream, privateFileContent, chainFileInputStream, chainFileContent);
+				assertTrue(result.isSuccess());
+				assertEquals(4, sslConfigurators.constructed().size());
 			
 			
 			
 
-		} catch (FileNotFoundException e) {
-			e.printStackTrace();
-			fail(e.getMessage());
+			} catch (FileNotFoundException e) {
+				e.printStackTrace();
+				fail(e.getMessage());
+			}
+
+			sslConfigurators.constructed().forEach(sslConfigurator -> verify(sslConfigurator).restartServer());
 		}
-
-
 	}
 
 	@Test

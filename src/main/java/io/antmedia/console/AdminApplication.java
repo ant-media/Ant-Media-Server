@@ -66,7 +66,6 @@ public class AdminApplication extends MultiThreadedApplicationAdapter {
 	private static final int JWT_TOKEN_TIMEOUT_MS = 60000;
 	public static final String CREATE_APP_COMMAND = "/bin/bash create_app.sh";
 	public static final String DELETE_APP_COMMAND = "/bin/bash delete_app.sh";
-	public static final String ENABLE_SSL_COMMAND = "sudo /bin/bash enable_ssl.sh";
 	private static final Pattern APPLICATION_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_-]+$");
 	private static final Pattern BOOLEAN_ARGUMENT_PATTERN = Pattern.compile("^(true|false)$");
 	private static final Pattern PATH_ARGUMENT_PATTERN = Pattern.compile("^[A-Za-z0-9_./~:@%+=,-]+$");
@@ -601,8 +600,7 @@ public class AdminApplication extends MultiThreadedApplicationAdapter {
 
 	public boolean runConfiguredCommand(String configuredCommand, String... args) {
 		boolean isConfiguredCommand = CREATE_APP_COMMAND.equals(configuredCommand) ||
-				DELETE_APP_COMMAND.equals(configuredCommand) ||
-				ENABLE_SSL_COMMAND.equals(configuredCommand);
+				DELETE_APP_COMMAND.equals(configuredCommand);
 
 		if (!isConfiguredCommand) {
 			logger.warn("Discarding command because it is not one of the allowed admin commands: {}", configuredCommand);

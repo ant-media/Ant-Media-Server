@@ -462,6 +462,22 @@ xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/ma
 			<version>${bc.version}</version>
 		</dependency>
 		<dependency>
+			<groupId>org.shredzone.acme4j</groupId>
+			<artifactId>acme4j-client</artifactId>
+			<version>5.1.0</version>
+		</dependency>
+		<!-- acme4j needs these, keep them on the same version as bcprov -->
+		<dependency>
+			<artifactId>bcpkix-jdk18on</artifactId>
+			<groupId>org.bouncycastle</groupId>
+			<version>${bc.version}</version>
+		</dependency>
+		<dependency>
+			<artifactId>bcutil-jdk18on</artifactId>
+			<groupId>org.bouncycastle</groupId>
+			<version>${bc.version}</version>
+		</dependency>
+		<dependency>
 		    <groupId>dev.morphia.morphia</groupId>
 		    <artifactId>morphia-core</artifactId>
 		    <version>${morphia.version}</version>
