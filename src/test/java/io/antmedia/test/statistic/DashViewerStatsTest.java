@@ -4,7 +4,6 @@ package io.antmedia.test.statistic;
 import org.junit.jupiter.api.Tag;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import static org.mockito.Mockito.doReturn;
@@ -151,7 +150,7 @@ public class DashViewerStatsTest {
 	
 		viewerStats.resetViewerMap(streamId, ViewerStats.DASH_TYPE);
 		Map<String, String> map = viewerStats.getSessionId2subscriberId();
-		assertTrue(map.isEmpty());
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(map::isEmpty);
 		
 	}
 	

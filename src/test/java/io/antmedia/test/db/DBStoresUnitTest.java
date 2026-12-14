@@ -159,6 +159,8 @@ public class DBStoresUnitTest {
 		testUpdateRole(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -259,6 +261,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -346,6 +350,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -423,6 +429,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -1164,6 +1172,66 @@ public class DBStoresUnitTest {
 			assertEquals(totalCountFor2, dataStore.get(key2).getDashViewerCount());
 
 		}
+	}
+
+	private void clearBroadcastCache(DataStore dataStore, String streamId) {
+		if (dataStore instanceof MongoStore mongoStore) {
+			mongoStore.getBroadcastCache().evict(mongoStore.getBroadcastCacheKey(streamId));
+		}
+	}
+
+	public void testCloseBroadcastResetsHlsDashViewerCount(DataStore dataStore) {
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		String key = dataStore.save(broadcast);
+
+		assertTrue(dataStore.updateHLSViewerCount(key, 5));
+		assertTrue(dataStore.updateDASHViewerCount(key, 3));
+		assertEquals(5, dataStore.get(key).getHlsViewerCount());
+		assertEquals(3, dataStore.get(key).getDashViewerCount());
+
+		// same update as AntMediaApplicationAdapter.closeBroadcast
+		BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+		broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED);
+		broadcastUpdate.setHlsViewerCount(0);
+		broadcastUpdate.setDashViewerCount(0);
+		broadcastUpdate.setWebRTCViewerCount(0);
+		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
+
+		// read the persisted document, not the Mongo cache
+		clearBroadcastCache(dataStore, key);
+		Broadcast finished = dataStore.get(key);
+		assertEquals(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED, finished.getStatus());
+		assertEquals(0, finished.getHlsViewerCount());
+		assertEquals(0, finished.getDashViewerCount());
+
+		dataStore.delete(key);
+	}
+
+	public void testViewerCountNotUpdatedWhenNotStreaming(DataStore dataStore) {
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED);
+		String key = dataStore.save(broadcast);
+
+		assertFalse(dataStore.updateHLSViewerCount(key, 3));
+		assertFalse(dataStore.updateDASHViewerCount(key, 2));
+
+		clearBroadcastCache(dataStore, key);
+		assertEquals(0, dataStore.get(key).getHlsViewerCount());
+		assertEquals(0, dataStore.get(key).getDashViewerCount());
+
+		BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+		broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
+
+		assertTrue(dataStore.updateHLSViewerCount(key, 3));
+		assertTrue(dataStore.updateDASHViewerCount(key, 2));
+
+		clearBroadcastCache(dataStore, key);
+		assertEquals(3, dataStore.get(key).getHlsViewerCount());
+		assertEquals(2, dataStore.get(key).getDashViewerCount());
+
+		dataStore.delete(key);
 	}
 
 	public void testWebRTCViewerCount(DataStore dataStore) {

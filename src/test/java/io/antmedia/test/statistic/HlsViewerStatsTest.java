@@ -181,7 +181,7 @@ public class HlsViewerStatsTest {
 	
 		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
 		Map<String, String> map = viewerStats.getSessionId2subscriberId();
-		assertTrue(map.isEmpty());
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(map::isEmpty);
 		
 	}
 	
@@ -208,6 +208,25 @@ public class HlsViewerStatsTest {
 		assertEquals(1, viewerStats.getViewerCount(streamId));
 		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
 		assertFalse(viewerStats.getSessionId2subscriberId().containsKey("fingerprint"));
+	}
+
+	@Test
+	public void testResetViewerMapClearsIncreaseCounter() {
+		HlsViewerStats viewerStats = new HlsViewerStats();
+		viewerStats.setVertx(vertx);
+		viewerStats.setDataStore(new InMemoryDataStore("datastore"));
+		viewerStats.setServerSettings(new ServerSettings());
+
+		String streamId = String.valueOf((Math.random() * 999999));
+
+		viewerStats.registerNewViewer(streamId, "sessionId", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getIncreaseCounterMap(streamId) == 1);
+
+		//pending increment must not leak into the next session with the same stream id
+		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getIncreaseCounterMap(streamId) == 0);
 	}
 
 	@Test

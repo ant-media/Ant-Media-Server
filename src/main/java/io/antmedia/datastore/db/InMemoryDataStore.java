@@ -455,7 +455,7 @@ public class InMemoryDataStore extends DataStore {
 		boolean result = false;
 		if (streamId != null) {
 			Broadcast broadcast = broadcastMap.get(streamId);
-			if (broadcast != null) {
+			if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
 				int hlsViewerCount = broadcast.getHlsViewerCount();
 				hlsViewerCount += diffCount;
 
@@ -472,7 +472,7 @@ public class InMemoryDataStore extends DataStore {
 		boolean result = false;
 		if (streamId != null) {
 			Broadcast broadcast = broadcastMap.get(streamId);
-			if (broadcast != null) {
+			if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
 				int dashViewerCount = broadcast.getDashViewerCount();
 				dashViewerCount += diffCount;
 

@@ -577,7 +577,7 @@ public abstract class MapBasedDataStore extends DataStore
 
 			if (streamId != null) {
 				Broadcast broadcast = get(streamId);
-				if (broadcast != null) {
+				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
 					int hlsViewerCount = broadcast.getHlsViewerCount();
 					hlsViewerCount += diffCount;
 					broadcast.setHlsViewerCount(hlsViewerCount);
@@ -604,7 +604,7 @@ public abstract class MapBasedDataStore extends DataStore
 
 			if (streamId != null) {
 				Broadcast broadcast = get(streamId);
-				if (broadcast != null) {
+				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
 
 					int dashViewerCount = broadcast.getDashViewerCount();
 					dashViewerCount += diffCount;
