@@ -966,6 +966,16 @@ public class ConsoleRestV2UnitTest {
 
 			sslConfigurators.constructed().forEach(sslConfigurator -> verify(sslConfigurator).restartServer());
 		}
+
+		// a failed setup changes nothing, so the server keeps running
+		try (MockedConstruction<SslConfigurator> sslConfigurators = mockConstruction(SslConfigurator.class,
+				(sslConfigurator, context) -> when(sslConfigurator.configure(any(), any(), any(), any(), any())).thenReturn(new Result(false, "Port 80 is currently in use"))))
+		{
+			Result result = restServiceSpy.configureSsl("example.com", "CUSTOM_DOMAIN", null, null, null, null, null, null);
+			assertFalse(result.isSuccess());
+			assertEquals("Port 80 is currently in use", result.getMessage());
+			verify(sslConfigurators.constructed().get(0), never()).restartServer();
+		}
 	}
 
 	@Test

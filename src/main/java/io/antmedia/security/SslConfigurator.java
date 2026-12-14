@@ -74,6 +74,7 @@ import org.shredzone.acme4j.util.KeyPairUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.sun.net.httpserver.HttpServer;
 
 import io.antmedia.datastore.preference.PreferenceStore;
@@ -128,16 +129,21 @@ public class SslConfigurator {
 	private static final int RENEWAL_MAX_RETRY_COUNT = 3;
 	private static final long RENEWAL_RETRY_DELAY_MS = 15 * 60 * 1000L;
 
-	private static final AtomicBoolean running = new AtomicBoolean(false);
+	@VisibleForTesting
+	static final AtomicBoolean running = new AtomicBoolean(false);
 	private static final SecureRandom random = new SecureRandom();
 
 	private final ServerSettings serverSettings;
+
+	@VisibleForTesting
+	int challengePort = CHALLENGE_PORT;
 
 	private String challengePortError;
 
 	private boolean autoRenewal;
 
-	private ScheduledExecutorService renewalScheduler;
+	@VisibleForTesting
+	ScheduledExecutorService renewalScheduler;
 
 	// -Dacme.server=acme://letsencrypt.org/staging for testing without rate limits
 	private final String acmeServer = System.getProperty("acme.server", "acme://letsencrypt.org");
@@ -198,7 +204,8 @@ public class SslConfigurator {
 	}
 
 	// a renewal is the own domain setup run again for the installed domain
-	private void renewCertificate(int retryCount) {
+	@VisibleForTesting
+	void renewCertificate(int retryCount) {
 		try {
 			PreferenceStore properties = new PreferenceStore(RED5_PROPERTIES);
 			// servers set up by enable_ssl.sh do not have this property, their certbot certificates are renewed too
@@ -342,7 +349,7 @@ public class SslConfigurator {
 		challengePortError = null;
 		HttpServer challengeServer;
 		try {
-			challengeServer = HttpServer.create(new InetSocketAddress(CHALLENGE_PORT), 0);
+			challengeServer = HttpServer.create(new InetSocketAddress(challengePort), 0);
 		}
 		catch (BindException e) {
 			if (String.valueOf(e.getMessage()).contains("Address already in use")) {
@@ -476,29 +483,30 @@ public class SslConfigurator {
 			throw new IllegalStateException("Please make sure you enter your license key and use the Enterprise edition.");
 		}
 
-		HttpClient client = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build();
-		HttpResponse<String> ipResponse = client.send(HttpRequest.newBuilder(URI.create(PUBLIC_IP_URL)).timeout(HTTP_TIMEOUT).build(),
-				HttpResponse.BodyHandlers.ofString());
-		String ip = ipResponse.body().trim();
-		if (ipResponse.statusCode() != 200 || ip.isEmpty()) {
-			throw new IllegalStateException("Public IP address of the server can not be found");
-		}
-
 		String hostname = "ams-" + random.nextInt(32768);
-		URI uri = URI.create(FREE_DOMAIN_URL + "?domain=" + hostname + "&ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8)
-				+ "&license=" + URLEncoder.encode(licence, StandardCharsets.UTF_8));
-		HttpRequest request = HttpRequest.newBuilder(uri).timeout(HTTP_TIMEOUT)
-				.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.noBody()).build();
-		HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-		String answer = response.body().trim();
-		if (response.statusCode() == 400 || "400".equals(answer)) {
-			throw new IllegalStateException("The domain exists, please try again.");
-		}
-		if (response.statusCode() == 401 || "401".equals(answer)) {
-			throw new IllegalStateException("The license key is invalid.");
-		}
-		if (response.statusCode() / 100 != 2) {
-			throw new IllegalStateException("Free domain service returned HTTP " + response.statusCode() + ". Please try again later.");
+		try (HttpClient client = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build()) {
+			HttpResponse<String> ipResponse = client.send(HttpRequest.newBuilder(URI.create(PUBLIC_IP_URL)).timeout(HTTP_TIMEOUT).build(),
+					HttpResponse.BodyHandlers.ofString());
+			String ip = ipResponse.body().trim();
+			if (ipResponse.statusCode() != 200 || ip.isEmpty()) {
+				throw new IllegalStateException("Public IP address of the server can not be found");
+			}
+
+			URI uri = URI.create(FREE_DOMAIN_URL + "?domain=" + hostname + "&ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8)
+					+ "&license=" + URLEncoder.encode(licence, StandardCharsets.UTF_8));
+			HttpRequest request = HttpRequest.newBuilder(uri).timeout(HTTP_TIMEOUT)
+					.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.noBody()).build();
+			HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+			String answer = response.body().trim();
+			if (response.statusCode() == 400 || "400".equals(answer)) {
+				throw new IllegalStateException("The domain exists, please try again.");
+			}
+			if (response.statusCode() == 401 || "401".equals(answer)) {
+				throw new IllegalStateException("The license key is invalid.");
+			}
+			if (response.statusCode() / 100 != 2) {
+				throw new IllegalStateException("Free domain service returned HTTP " + response.statusCode() + ". Please try again later.");
+			}
 		}
 
 		String domain = hostname + FREE_DOMAIN_SUFFIX;
