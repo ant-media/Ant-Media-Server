@@ -1099,11 +1099,13 @@ public class DBStoresUnitTest {
 		//create a stream
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
 		Broadcast broadcast2 = new Broadcast();
 		broadcast2.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast2.setUpdateTime(System.currentTimeMillis());
 		broadcast2.setName("test2");
 		String key2 = dataStore.save(broadcast2);
 
@@ -1140,11 +1142,13 @@ public class DBStoresUnitTest {
 		//create a stream
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
 		Broadcast broadcast2 = new Broadcast();
 		broadcast2.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast2.setUpdateTime(System.currentTimeMillis());
 		broadcast2.setName("test2");
 		String key2 = dataStore.save(broadcast2);
 
@@ -1183,6 +1187,7 @@ public class DBStoresUnitTest {
 	public void testCloseBroadcastResetsHlsDashViewerCount(DataStore dataStore) {
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		String key = dataStore.save(broadcast);
 
 		assertTrue(dataStore.updateHLSViewerCount(key, 5));
@@ -1222,6 +1227,7 @@ public class DBStoresUnitTest {
 
 		BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
 		broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcastUpdate.setUpdateTime(System.currentTimeMillis());
 		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
 
 		assertTrue(dataStore.updateHLSViewerCount(key, 3));

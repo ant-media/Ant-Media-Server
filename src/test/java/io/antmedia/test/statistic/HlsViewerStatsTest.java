@@ -28,6 +28,7 @@ import io.antmedia.AppSettings;
 import io.antmedia.datastore.db.DataStore;
 import io.antmedia.datastore.db.InMemoryDataStore;
 import io.antmedia.datastore.db.types.Broadcast;
+import io.antmedia.datastore.db.types.BroadcastUpdate;
 import io.antmedia.datastore.db.types.ConnectionEvent;
 import io.antmedia.datastore.db.types.Subscriber;
 import io.antmedia.muxer.IAntMediaStreamHandler;
@@ -279,6 +280,7 @@ public class HlsViewerStatsTest {
 			Broadcast broadcast = new Broadcast();
 			broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
 			broadcast.setName("name");
+			broadcast.setUpdateTime(System.currentTimeMillis());
 			
 			doReturn(true).when(viewerStats).isStreaming(Mockito.any());			
 
@@ -345,11 +347,17 @@ public class HlsViewerStatsTest {
 			
 			// Check viewer is online
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 1);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 1;
+					});
 			
 			// Wait some time for detect disconnect
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 0);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 0;
+					});
 			
 			assertEquals(0, viewerStats.getViewerCount(streamId));
 			assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
@@ -448,6 +456,7 @@ public class HlsViewerStatsTest {
 			Broadcast broadcast = new Broadcast();
 			broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
 			broadcast.setName("name");
+			broadcast.setUpdateTime(System.currentTimeMillis());
 			
 			doReturn(true).when(viewerStats).isStreaming(Mockito.any());			
 
@@ -477,11 +486,17 @@ public class HlsViewerStatsTest {
 			
 			// Check viewer is online
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 1);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 1;
+					});
 			
 			// Wait some time for detect disconnect
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 0);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 0;
+					});
 			
 			assertEquals(0, viewerStats.getViewerCount(streamId));
 			assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
@@ -527,6 +542,13 @@ public class HlsViewerStatsTest {
 		}
 		
 		
+	}
+
+	// a live publisher keeps updateTime fresh, Broadcast.getStatus() needs it to report broadcasting
+	private static void refreshUpdateTime(DataStore dataStore, String streamId) {
+		BroadcastUpdate update = new BroadcastUpdate();
+		update.setUpdateTime(System.currentTimeMillis());
+		dataStore.updateBroadcastFields(streamId, update);
 	}
 
 }
