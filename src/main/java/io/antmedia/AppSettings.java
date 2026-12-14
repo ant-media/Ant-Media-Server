@@ -1,6 +1,7 @@
 package io.antmedia;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -12,6 +13,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 import org.apache.catalina.util.NetMask;
 import org.apache.commons.lang3.RandomStringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.http.entity.ContentType;
 import org.bson.types.ObjectId;
@@ -24,8 +26,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.PropertySource;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import dev.morphia.annotations.Entity;
 import dev.morphia.annotations.Field;
@@ -143,6 +147,9 @@ public class AppSettings implements Serializable {
 	public static final String PREVIEW_FORMAT_PNG = "png";
 	public static final String PREVIEW_FORMAT_JPG = "jpg";
 	public static final String PREVIEW_FORMAT_WEBP = "webp";
+
+	public static final int SRT_PASSPHRASE_MIN_LENGTH = 10;
+	public static final int SRT_PASSPHRASE_MAX_LENGTH = 80;
 
 
 	/**
@@ -349,14 +356,18 @@ public class AppSettings implements Serializable {
 
 	/**
 	 * Enable low latency DASH, this setting is effective if DASH is enabled
+	 * Keep the JSON name used by the management console; accept the inferred bean name for compatibility.
 	 */
 	@Value ( "${dashEnableLowLatency:true}" )
+	@Setter(onMethod_ = {@JsonProperty("lLDashEnabled"), @JsonAlias("lldashEnabled")})
 	private boolean lLDashEnabled=true;
 
 	/**
 	 * Enable low latency HLS via DASH muxer, LL-HLS is effective if DASH is enabled.
+	 * Keep the JSON name used by the management console; accept the inferred bean name for compatibility.
 	 */
 	@Value ( "${hlsEnableLowLatency:false}" )
+	@Setter(onMethod_ = {@JsonProperty("lLHLSEnabled"), @JsonAlias("llhlsenabled")})
 	private boolean lLHLSEnabled=false;
 
 	/**
@@ -1023,6 +1034,14 @@ public class AppSettings implements Serializable {
 	 */
 	@Value("${dataChannelEnabled:true}")
 	private boolean dataChannelEnabled = true;
+
+	/**
+	 * Enable/Disable system-generated data channel messages such as track assignments,
+	 * audio levels, participant role updates and player lifecycle events.
+	 * Application messages sent by publishers, players or the REST API are not affected.
+	 */
+	@Value("${systemDataChannelMessagesEnabled:true}")
+	private boolean systemDataChannelMessagesEnabled = true;
 
 
 	/**
@@ -1694,6 +1713,14 @@ public class AppSettings implements Serializable {
 	private int srtReceiveLatencyInMs = 150;
 
 	/**
+	 * Passphrase that incoming SRT streams must be encrypted with. It must be 10 to 80 characters,
+	 * libsrt rejects anything else. Empty means SRT ingest is not encrypted.
+	 * check for details: https://github.com/Haivision/srt/blob/master/docs/API/API-socket-options.md#SRTO_PASSPHRASE
+	 */
+	@Value("${srtPassphrase:}")
+	private String srtPassphrase = "";
+
+	/**
 	 * The size of encoding queue to keep the frames waiting for encoding in Stream Adaptor
 	 * default: 150 (5 seconds frame for 30 fps stream)
 	 */
@@ -1732,6 +1759,16 @@ public class AppSettings implements Serializable {
 		customSettings.put(key, value);
 	}
 
+	/**
+	 * Blank means no encryption. libsrt counts the passphrase in bytes, so check the UTF-8 length
+	 */
+	public static boolean isSrtPassphraseValid(String passphrase) {
+		if (StringUtils.isBlank(passphrase)) {
+			return true;
+		}
+		int length = passphrase.getBytes(StandardCharsets.UTF_8).length;
+		return length >= SRT_PASSPHRASE_MIN_LENGTH && length <= SRT_PASSPHRASE_MAX_LENGTH;
+	}
 
 	public static String encodersList2Str(List<EncoderSettings> encoderSettingsList)
 	{

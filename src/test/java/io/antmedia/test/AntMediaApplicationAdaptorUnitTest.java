@@ -112,6 +112,7 @@ import io.antmedia.datastore.db.DataStoreFactory;
 import io.antmedia.datastore.db.IDataStoreFactory;
 import io.antmedia.datastore.db.InMemoryDataStore;
 import io.antmedia.datastore.db.types.Broadcast;
+import io.antmedia.datastore.db.types.Endpoint;
 import io.antmedia.datastore.db.types.BroadcastUpdate;
 import io.antmedia.datastore.db.types.VoD;
 import io.antmedia.integration.AppFunctionalV2Test;
@@ -497,6 +498,14 @@ public class AntMediaApplicationAdaptorUnitTest {
 		newSettings.setPublishJwtControlEnabled(false);
 
 		assertTrue(spyAdapter.updateSettings(newSettings, false, false));
+
+		newSettings.setSrtPassphrase("short");
+		assertFalse(spyAdapter.updateSettings(newSettings, false, false));
+		assertEquals("", settings.getSrtPassphrase());
+
+		newSettings.setSrtPassphrase("passphrase1234");
+		assertTrue(spyAdapter.updateSettings(newSettings, false, false));
+		assertEquals("passphrase1234", settings.getSrtPassphrase());
 
 	}
 
@@ -2379,12 +2388,22 @@ public class AntMediaApplicationAdaptorUnitTest {
 		broadcast.setStreamId("test123");
 		broadcast.setType(AntMediaApplicationAdapter.STREAM_SOURCE);
 
+		Endpoint validEndpoint = new Endpoint();
+		validEndpoint.setEndpointUrl("rtmp://localhost/LiveApp/test123");
+		Endpoint schemelessEndpoint = new Endpoint();
+		schemelessEndpoint.setEndpointUrl("null");
+		broadcast.setEndPointList(new ArrayList<>(Arrays.asList(null, schemelessEndpoint, validEndpoint)));
+
 		assertNull(dataStore.get(broadcast.getStreamId()));
 		AntMediaApplicationAdapter.saveBroadcast(broadcast, adapter);
 
 		assertNotNull(dataStore.get(broadcast.getStreamId()));
 		//a new stream source is not wanted running until something starts it, unlike the default of older rows
 		assertEquals(Broadcast.FETCHER_DESIRED_ACTION_STOP, dataStore.get(broadcast.getStreamId()).getFetcherDesiredAction());
+		Broadcast saved = dataStore.get(broadcast.getStreamId());
+		assertNotNull(saved);
+		assertEquals(1, saved.getEndPointList().size());
+		assertEquals(validEndpoint.getEndpointUrl(), saved.getEndPointList().get(0).getEndpointUrl());
 
 
 	}

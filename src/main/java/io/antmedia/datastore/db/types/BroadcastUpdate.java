@@ -147,6 +147,10 @@ public class BroadcastUpdate {
 
     private String subFolder = null;
 
+    @Getter
+    @Setter
+    private String srtPassphraseOverride = null;
+
     private Integer currentPlayIndex = null;
 
     private String metaData = null;

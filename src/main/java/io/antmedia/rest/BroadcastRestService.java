@@ -98,6 +98,7 @@ public class BroadcastRestService extends RestServiceBase{
 	private static final String PREFERRED_FETCHER_NODE_NOT_VALID = "Preferred fetcher node is not valid";
 	//an IPv4 or IPv6 address or a host name, as a node is listed in the cluster
 	private static final Pattern NODE_ADDRESS = Pattern.compile("[a-z0-9.:_-]*", Pattern.CASE_INSENSITIVE);
+	private static final String SRT_PASSPHRASE_INVALID_MESSAGE = "SRT passphrase must be " + AppSettings.SRT_PASSPHRASE_MIN_LENGTH + " to " + AppSettings.SRT_PASSPHRASE_MAX_LENGTH + " characters";
 	private static final String RELATIVE_MOVE = "relative";
 	private static final String ABSOLUTE_MOVE = "absolute";
 	private static final String CONTINUOUS_MOVE = "continuous";
@@ -220,6 +221,10 @@ public class BroadcastRestService extends RestServiceBase{
 			}
 
 
+		}
+
+		if (broadcast != null && !AppSettings.isSrtPassphraseValid(broadcast.getSrtPassphraseOverride())) {
+			return Response.status(Status.BAD_REQUEST).entity(new Result(false, SRT_PASSPHRASE_INVALID_MESSAGE)).build();
 		}
 
 		Object returnObject = new Result(false, "unexpected parameters received");
@@ -428,6 +433,10 @@ public class BroadcastRestService extends RestServiceBase{
 		Result result = new Result(false);
 		if (id != null && broadcast != null) 
 		{
+			if (!AppSettings.isSrtPassphraseValid(broadcast.getSrtPassphraseOverride())) {
+				return new Result(false, SRT_PASSPHRASE_INVALID_MESSAGE);
+			}
+
 			Broadcast broadcastInDB = getDataStore().get(id);
 			if (broadcastInDB == null) {
 				String streamId = id.replaceAll(REPLACE_CHARS, "_");
@@ -553,7 +562,7 @@ public class BroadcastRestService extends RestServiceBase{
 		}
 
 		List<Endpoint> endpoints = broadcast.getEndPointList();
-		if (endpoints == null || endpoints.stream().noneMatch(o -> o.getEndpointUrl().equals(endpoint.getEndpointUrl())))
+		if (endpoints == null || endpoints.stream().noneMatch(o -> endpoint.getEndpointUrl().equals(o.getEndpointUrl())))
 		{
 			endpointUrl = endpoint.getEndpointUrl();
 

@@ -125,6 +125,22 @@ public class AppSettingsUnitTest {
 	}
 
 	@Test
+	public void testSrtPassphraseValidation() {
+		assertThat(AppSettings.isSrtPassphraseValid(null)).isTrue();
+		assertThat(AppSettings.isSrtPassphraseValid("")).isTrue();
+		assertThat(AppSettings.isSrtPassphraseValid("   ")).isTrue();
+
+		assertThat(AppSettings.isSrtPassphraseValid("a".repeat(9))).isFalse();
+		assertThat(AppSettings.isSrtPassphraseValid("a".repeat(10))).isTrue();
+		assertThat(AppSettings.isSrtPassphraseValid("a".repeat(80))).isTrue();
+		assertThat(AppSettings.isSrtPassphraseValid("a".repeat(81))).isFalse();
+
+		//libsrt counts bytes, 41 two byte chars is 82 bytes
+		assertThat(AppSettings.isSrtPassphraseValid("\u00e7".repeat(41))).isFalse();
+		assertThat(AppSettings.isSrtPassphraseValid("\u00e7".repeat(5))).isTrue();
+	}
+
+	@Test
 	public void testUseAsSignalingSetting(){
 		AppSettings settings = new AppSettings();
 
@@ -313,6 +329,12 @@ public class AppSettingsUnitTest {
 
 		appSettings.setSendAudioLevelToViewers(false);
 		assertFalse(appSettings.isSendAudioLevelToViewers());
+
+		appSettings.setSystemDataChannelMessagesEnabled(false);
+		assertFalse(appSettings.isSystemDataChannelMessagesEnabled());
+
+		appSettings.setSystemDataChannelMessagesEnabled(true);
+		assertTrue(appSettings.isSystemDataChannelMessagesEnabled());
 
 		appSettings.setTimeTokenSecretForPlay("secretplay");
 		assertEquals("secretplay", appSettings.getTimeTokenSecretForPlay());
@@ -566,6 +588,7 @@ public class AppSettingsUnitTest {
 		assertNotNull(appSettings.getClusterCommunicationKey());
         assertFalse(appSettings.isId3TagEnabled());
         assertFalse(appSettings.isSendAudioLevelToViewers());
+		assertTrue(appSettings.isSystemDataChannelMessagesEnabled());
 		assertNull(appSettings.getTimeTokenSecretForPublish());
 		assertNull(appSettings.getTimeTokenSecretForPlay());
 
@@ -628,6 +651,10 @@ public class AppSettingsUnitTest {
 		assertEquals(150, appSettings.getSrtReceiveLatencyInMs());
 		appSettings.setSrtReceiveLatencyInMs(200);
 		assertEquals(200, appSettings.getSrtReceiveLatencyInMs());
+
+		assertEquals("", appSettings.getSrtPassphrase());
+		appSettings.setSrtPassphrase("passphrase1234");
+		assertEquals("passphrase1234", appSettings.getSrtPassphrase());
 
 		assertEquals(-1, appSettings.getWebhookStreamStatusUpdatePeriodMs());
 
@@ -708,13 +735,15 @@ public class AppSettingsUnitTest {
 		appSettings.setStreamFetcherMaxRetryAttempts(3);
 		assertEquals(3, appSettings.getStreamFetcherMaxRetryAttempts());
 
+		assertTrue(appSettings.isSystemDataChannelMessagesEnabled());
+
 		//if we add a new field, we just need to check its default value in this test
 		//When a new field is added or removed please update the number of fields and make this test pass
 		//by also checking its default value.
 
 		assertThat(numberOfFields)
 				.as("When an AppSettings field is added or removed, check its default value and update the field count")
-				.isEqualTo(188);
+				.isEqualTo(190);
 	}
 
 
