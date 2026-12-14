@@ -39,6 +39,7 @@ import dev.morphia.annotations.IndexOptions;
 import dev.morphia.annotations.Indexes;
 import io.antmedia.muxer.IAntMediaStreamHandler;
 import io.antmedia.muxer.Muxer;
+import io.antmedia.webrtc.VideoCodec;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
@@ -395,6 +396,7 @@ public class AppSettings implements Serializable {
 	 * For instance assume that there is adaptive bitrate with 480p and incoming stream is 720p
 	 * Then if this setting is true, there are two bitrates for playing 720p and 480p,
 	 * In this case if this setting is false, there is one bitrate for playing that is 480p
+	 * The original is offered in H264 when H264 is enabled, otherwise in the publisher's codec if that codec is enabled
 	 */
 	@Value ( "${useOriginalWebRTCEnabled:false}" )
 	private boolean useOriginalWebRTCEnabled=false;
@@ -1947,6 +1949,19 @@ public class AppSettings implements Serializable {
 	@JsonIgnore
 	public boolean isWebhookPlayAuthEnabled() {
 		return getWebhookPlayAuthUrl() != null && !getWebhookPlayAuthUrl().isEmpty();
+	}
+
+	/**
+	 * @return whether the codec is enabled for encoding and WebRTC playback
+	 */
+	public boolean isVideoCodecEnabled(VideoCodec videoCodec) {
+		return switch (videoCodec) {
+			case H264 -> isH264Enabled();
+			case VP8 -> isVp8Enabled();
+			case H265 -> isH265Enabled();
+			case AV1 -> isAv1Enabled();
+			default -> false;
+		};
 	}
 
 }
