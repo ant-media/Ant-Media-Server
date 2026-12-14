@@ -281,6 +281,22 @@ class StreamSourceFixture implements AutoCloseable {
 		when(clusterNotifier.getLeader()).thenReturn(nodes.stream().min(Comparator.comparing(ClusterNode::getIp)).orElse(null));
 	}
 
+	/** Managers made after this run in cluster mode, with these nodes alive and the lowest one leading. */
+	IClusterNotifier clusterMode(String... aliveNodes) {
+		IClusterNotifier clusterNotifier = mock(IClusterNotifier.class);
+		IContext red5Context = scope.getContext();
+		when(red5Context.hasBean(IClusterNotifier.BEAN_NAME)).thenReturn(true);
+		when(red5Context.getBean(IClusterNotifier.BEAN_NAME)).thenReturn(clusterNotifier);
+		aliveNodes(clusterNotifier, aliveNodes);
+		return clusterNotifier;
+	}
+
+	static void aliveNodes(IClusterNotifier clusterNotifier, String... aliveNodes) {
+		List<ClusterNode> nodes = Stream.of(aliveNodes).map(ip -> new ClusterNode(ip, "node-" + ip)).toList();
+		when(clusterNotifier.getAliveNodes()).thenReturn(nodes);
+		when(clusterNotifier.getLeader()).thenReturn(nodes.stream().min(Comparator.comparing(ClusterNode::getIp)).orElse(null));
+	}
+
 	/**
 	 * Waits until everything already posted to the given context has run. Asserting that something
 	 * did *not* happen needs this, the entry points all return before their work does. It is also
