@@ -99,9 +99,6 @@ public class BroadcastRestService extends RestServiceBase{
 	//an IPv4 or IPv6 address or a host name, as a node is listed in the cluster
 	private static final Pattern NODE_ADDRESS = Pattern.compile("[a-z0-9.:_-]*", Pattern.CASE_INSENSITIVE);
 	private static final String SRT_PASSPHRASE_INVALID_MESSAGE = "SRT passphrase must be " + AppSettings.SRT_PASSPHRASE_MIN_LENGTH + " to " + AppSettings.SRT_PASSPHRASE_MAX_LENGTH + " characters";
-	private static final String PREFERRED_FETCHER_NODE_NOT_VALID = "Preferred fetcher node is not valid";
-	//an IPv4 or IPv6 address or a host name, as a node is listed in the cluster
-	private static final Pattern NODE_ADDRESS = Pattern.compile("[a-z0-9.:_-]*", Pattern.CASE_INSENSITIVE);
 	private static final String RELATIVE_MOVE = "relative";
 	private static final String ABSOLUTE_MOVE = "absolute";
 	private static final String CONTINUOUS_MOVE = "continuous";
