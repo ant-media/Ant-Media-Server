@@ -104,8 +104,8 @@ public class StreamSourceCoordinator {
 	/** Null on a standalone server. */
 	private final IClusterNotifier clusterNotifier;
 	private final StreamSourceRebalancer rebalancer;
-	/** Claims placeAndStart has in flight by node, so starts that run at once spread. Guarded by itself. */
-	private final Map<String, Long> placing = new HashMap<>();
+	/** Claims placeAndStart has in flight. Guarded by itself. */
+	private final List<ClaimReservation> placing = new ArrayList<>();
 
 	private long timerId;
 	private final AtomicBoolean tickRunning = new AtomicBoolean();
@@ -294,13 +294,14 @@ public class StreamSourceCoordinator {
 		Result result = new Result(false, streamId, "No node can take the stream now");
 		result.setErrorId(StreamFetcherManager.START_REFUSED);
 
-		for (String node = choose(row, refused); node != null; node = choose(row, refused)) {
+		for (ClaimReservation reservation = choose(row, refused); reservation != null; reservation = choose(row, refused)) {
+			String node = reservation.node();
 			try {
 				result = claimAndStartOn(node, streamId, row.getFetcherNode(), userStart);
 			}
 			finally {
 				synchronized (placing) {
-					placing.computeIfPresent(node, (key, count) -> count == 1 ? null : count - 1);
+					placing.remove(reservation);
 				}
 			}
 			if (result.getErrorId() != StreamFetcherManager.START_REFUSED) {
@@ -314,17 +315,23 @@ public class StreamSourceCoordinator {
 		return result;
 	}
 
+	private record ClaimReservation(String streamId, String node) { }
+
 	/** The first candidate with the claims in flight counted in, put in flight. Null when there is none. */
-	private String choose(Broadcast row, Set<String> refused) {
+	private ClaimReservation choose(Broadcast row, Set<String> refused) {
 		synchronized (placing) {
-			Map<String, Long> held = heldCountsOfEveryApplication();
-			placing.forEach((node, count) -> held.merge(node, count, Long::sum));
+			Map<String, String> reservedNodes = new HashMap<>();
+			placing.forEach(claim -> reservedNodes.putIfAbsent(claim.streamId(), claim.node()));
+			// The claim may already be in the datastore while its response is still in flight.
+			Map<String, Long> held = heldCountsOfEveryApplication(reservedNodes.keySet());
+			reservedNodes.values().forEach(node -> held.merge(node, 1L, Long::sum));
 			List<String> candidates = candidates(row, nodesThatMayFetch(aliveNodes()), held, refused);
 			if (candidates.isEmpty()) {
 				return null;
 			}
-			placing.merge(candidates.get(0), 1L, Long::sum);
-			return candidates.get(0);
+			ClaimReservation reservation = new ClaimReservation(row.getStreamId(), candidates.get(0));
+			placing.add(reservation);
+			return reservation;
 		}
 	}
 
@@ -355,10 +362,18 @@ public class StreamSourceCoordinator {
 	 * application does not look empty.
 	 */
 	Map<String, Long> heldCountsOfEveryApplication() {
+		return heldCountsOfEveryApplication(Set.of());
+	}
+
+	private Map<String, Long> heldCountsOfEveryApplication(Set<String> reservedStreamIds) {
 		Map<String, Long> held = new HashMap<>();
 		for (AntMediaApplicationAdapter application : applications()) {
 			try {
-				application.getDataStore().getHeldStreamFetcherSourceCounts().forEach((node, count) -> held.merge(node, count, Long::sum));
+				DataStore datastore = application.getDataStore();
+				Map<String, Long> counts = !reservedStreamIds.isEmpty() && datastore == manager.getDatastore()
+						? datastore.getHeldStreamFetcherSourceCounts(reservedStreamIds)
+						: datastore.getHeldStreamFetcherSourceCounts();
+				counts.forEach((node, count) -> held.merge(node, count, Long::sum));
 			}
 			catch (RuntimeException e) {
 				//a Redis store throws when it is down, which must not stop the starts of the other applications

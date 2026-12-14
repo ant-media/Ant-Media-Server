@@ -6,6 +6,8 @@ import static io.antmedia.streamsource.StreamSourceFixture.awaitState;
 import static io.antmedia.streamsource.StreamSourceFixture.peek;
 import static io.antmedia.streamsource.StreamSourceFixture.poke;
 import static io.antmedia.streamsource.StreamSourceFixture.settle;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -18,6 +20,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -26,7 +29,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
@@ -660,18 +664,35 @@ class StreamSourceCoordinatorTest {
 	}
 
 	@Test
-	void startsThatRunAtOnceSpreadOverTheNodes() {
+	void startsThatRunAtOnceSpreadOverTheNodes() throws Exception {
 		fixture.clusterMode(HOST, PEER, OTHER_PEER);
-		ScriptedManager node = fixture.newManager();
+		StreamSourceCoordinator coordinator = spy(fixture.newManager().getCoordinator());
+		Broadcast first = fixture.row("burst-first", "fake://burst-first");
+		first.setPreferredFetcherNode(PEER);
+		CompletableFuture<Result> claimWritten = new CompletableFuture<>();
+		CompletableFuture<Void> returnClaim = new CompletableFuture<>();
+		doAnswer(call -> {
+			Result result = (Result) call.callRealMethod();
+			claimWritten.complete(result);
+			returnClaim.join();
+			return result;
+		}).when(coordinator).claimAndStartOn(PEER, first.getStreamId(), null, true);
 
-		//each start reads the counts before the others are claimed, the claims in flight are what spreads them
-		List<CompletableFuture<Result>> starts = new ArrayList<>();
-		for (int i = 0; i < 6; i++) {
-			Broadcast row = fixture.row("burst-" + i, "fake://burst-" + i);
-			starts.add(CompletableFuture.supplyAsync(() -> node.startStreaming(row), fixture.pool));
+		CompletableFuture<Result> firstStart = CompletableFuture.supplyAsync(() -> coordinator.placeAndStart(first, true), fixture.pool);
+		try {
+			// Keep the first reservation active after the claim is already visible to other starts.
+			await().atMost(Duration.ofSeconds(5)).until(claimWritten::isDone);
+			assertThat(claimWritten.join().isSuccess()).isTrue();
+			for (int i = 0; i < 5; i++) {
+				Broadcast row = fixture.row("burst-" + i, "fake://burst-" + i);
+				assertThat(coordinator.placeAndStart(row, true).isSuccess()).isTrue();
+			}
+			assertThat(List.of(held(HOST), held(PEER), held(OTHER_PEER))).containsExactly(2L, 2L, 2L);
 		}
-		starts.forEach(start -> assertTrue(start.join().isSuccess()));
-		assertEquals(List.of(2L, 2L, 2L), List.of(held(HOST), held(PEER), held(OTHER_PEER)));
+		finally {
+			returnClaim.complete(null);
+		}
+		assertThat(firstStart.get(5, TimeUnit.SECONDS).isSuccess()).isTrue();
 	}
 
 	@Test

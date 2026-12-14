@@ -163,10 +163,16 @@ class StreamSourceFixture implements AutoCloseable {
 					.filter(row -> Broadcast.FETCHER_DESIRED_ACTION_START.equals(row.getFetcherDesiredAction()) && !aliveNodes.contains(row.getFetcherNode()))
 					.toList();
 		});
-		when(dataStore.getHeldStreamFetcherSourceCounts()).thenAnswer(call -> rows.values().stream()
+		when(dataStore.getHeldStreamFetcherSourceCounts()).thenAnswer(call -> heldCounts(Set.of()));
+		when(dataStore.getHeldStreamFetcherSourceCounts(any())).thenAnswer(call -> heldCounts(call.getArgument(0)));
+	}
+
+	private Map<String, Long> heldCounts(Set<String> excludedStreamIds) {
+		return rows.values().stream()
+				.filter(row -> !excludedStreamIds.contains(row.getStreamId()))
 				.map(Broadcast::getFetcherNode)
 				.filter(Objects::nonNull)
-				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting())));
+				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
 	}
 
 	/** Atomic like the real ones, so two nodes in one test can race for a row. */

@@ -282,9 +282,10 @@ public class InMemoryDataStore extends DataStore {
 	}
 
 	@Override
-	public synchronized Map<String, Long> getHeldStreamFetcherSourceCounts() {
-		return broadcastMap.values().stream()
-				.map(Broadcast::getFetcherNode)
+	public synchronized Map<String, Long> getHeldStreamFetcherSourceCounts(Set<String> excludedStreamIds) {
+		return broadcastMap.entrySet().stream()
+				.filter(entry -> !excludedStreamIds.contains(entry.getKey()))
+				.map(entry -> entry.getValue().getFetcherNode())
 				.filter(Objects::nonNull)
 				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
 	}

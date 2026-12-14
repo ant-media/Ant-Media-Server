@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -237,7 +238,12 @@ public abstract class DataStore {
 	public abstract List<Broadcast> getOrphanStreamFetcherSources(Collection<String> aliveNodes);
 
 	/** How many stream fetcher sources each node holds. A node that holds none is not in the map. */
-	public abstract Map<String, Long> getHeldStreamFetcherSourceCounts();
+	public Map<String, Long> getHeldStreamFetcherSourceCounts() {
+		return getHeldStreamFetcherSourceCounts(Set.of());
+	}
+
+	/** How many stream fetcher sources each node holds, excluding the given stream IDs. */
+	public abstract Map<String, Long> getHeldStreamFetcherSourceCounts(Set<String> excludedStreamIds);
 
 	/**
 	 * Closes the database
