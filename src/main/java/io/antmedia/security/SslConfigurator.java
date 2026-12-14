@@ -483,30 +483,29 @@ public class SslConfigurator {
 			throw new IllegalStateException("Please make sure you enter your license key and use the Enterprise edition.");
 		}
 
-		String hostname = "ams-" + random.nextInt(32768);
-		try (HttpClient client = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build()) {
-			HttpResponse<String> ipResponse = client.send(HttpRequest.newBuilder(URI.create(PUBLIC_IP_URL)).timeout(HTTP_TIMEOUT).build(),
-					HttpResponse.BodyHandlers.ofString());
-			String ip = ipResponse.body().trim();
-			if (ipResponse.statusCode() != 200 || ip.isEmpty()) {
-				throw new IllegalStateException("Public IP address of the server can not be found");
-			}
+		HttpClient client = HttpClient.newBuilder().connectTimeout(HTTP_TIMEOUT).build();
+		HttpResponse<String> ipResponse = client.send(HttpRequest.newBuilder(URI.create(PUBLIC_IP_URL)).timeout(HTTP_TIMEOUT).build(),
+				HttpResponse.BodyHandlers.ofString());
+		String ip = ipResponse.body().trim();
+		if (ipResponse.statusCode() != 200 || ip.isEmpty()) {
+			throw new IllegalStateException("Public IP address of the server can not be found");
+		}
 
-			URI uri = URI.create(FREE_DOMAIN_URL + "?domain=" + hostname + "&ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8)
-					+ "&license=" + URLEncoder.encode(licence, StandardCharsets.UTF_8));
-			HttpRequest request = HttpRequest.newBuilder(uri).timeout(HTTP_TIMEOUT)
-					.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.noBody()).build();
-			HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-			String answer = response.body().trim();
-			if (response.statusCode() == 400 || "400".equals(answer)) {
-				throw new IllegalStateException("The domain exists, please try again.");
-			}
-			if (response.statusCode() == 401 || "401".equals(answer)) {
-				throw new IllegalStateException("The license key is invalid.");
-			}
-			if (response.statusCode() / 100 != 2) {
-				throw new IllegalStateException("Free domain service returned HTTP " + response.statusCode() + ". Please try again later.");
-			}
+		String hostname = "ams-" + random.nextInt(32768);
+		URI uri = URI.create(FREE_DOMAIN_URL + "?domain=" + hostname + "&ip=" + URLEncoder.encode(ip, StandardCharsets.UTF_8)
+				+ "&license=" + URLEncoder.encode(licence, StandardCharsets.UTF_8));
+		HttpRequest request = HttpRequest.newBuilder(uri).timeout(HTTP_TIMEOUT)
+				.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.noBody()).build();
+		HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+		String answer = response.body().trim();
+		if (response.statusCode() == 400 || "400".equals(answer)) {
+			throw new IllegalStateException("The domain exists, please try again.");
+		}
+		if (response.statusCode() == 401 || "401".equals(answer)) {
+			throw new IllegalStateException("The license key is invalid.");
+		}
+		if (response.statusCode() / 100 != 2) {
+			throw new IllegalStateException("Free domain service returned HTTP " + response.statusCode() + ". Please try again later.");
 		}
 
 		String domain = hostname + FREE_DOMAIN_SUFFIX;
