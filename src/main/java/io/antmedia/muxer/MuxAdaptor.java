@@ -119,6 +119,7 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 
 	private int videoStreamIndex;
 	private int dataStreamIndex;
+	private final Map<Integer, WebVttTrack> webVttTracks = new ConcurrentHashMap<>();
 
 
 	protected boolean previewOverwrite = false;
@@ -386,7 +387,11 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 				appSettings.isWebRTCEnabled() 
 				||  appSettings.isForceDecoding();
 	}
-
+	public static boolean isAbrEnabled(Broadcast broadcast,
+							AppSettings appSettings) {
+	return  ((broadcast != null && broadcast.getEncoderSettingsList() != null && !broadcast.getEncoderSettingsList().isEmpty()) ||
+		(appSettings.getEncoderSettings() != null && !appSettings.getEncoderSettings().isEmpty()));
+	}
 
 	protected MuxAdaptor(ClientBroadcastStream clientBroadcastStream) {
 
@@ -532,6 +537,7 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 		if (dashMuxer != null) {
 			addMuxer(dashMuxer);
 		}
+		addRtmpProviderMuxer();
 
 		for (Muxer muxer : muxerList) {
 			muxer.init(scope, streamId, 0, getSubfolder(getBroadcast(), getAppSettings()), 0);
@@ -540,8 +546,27 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 		return true;
 	}
 
+	public void addRtmpProviderMuxer(){
+			boolean tryEncoder = isAbrEnabled(broadcast, appSettings);
+
+			if(tryEncoder)
+					return;
+
+			if(!appSettings.isRtmpPlaybackEnabled() || getBroadcastStream() != null) {
+					//if rtmp playback is not enabled in settings or
+					//broadcast stream is not null, do not init rtmp play muxer
+					//because if it is not null, it is rtmp ingest and we have already rtmp playback
+					logger.info("RTMP playback is {} in settings, broadcastStream is {} for stream: {}, not initializing rtmp play muxer", appSettings.isRtmpPlaybackEnabled(), getBroadcastStream(), streamId);
+					return;
+			}
+
+			RtmpProvider rtmpPublisher = new RtmpProvider(this.scope, vertx, streamId, videoTimeBase, audioTimeBase);
+			addMuxer(rtmpPublisher);
+	}
+
 	public HLSMuxer addHLSMuxer() {
 		HLSMuxer hlsMuxer = new HLSMuxer(vertx, storageClient, getAppSettings().getS3StreamsFolderPath(), getAppSettings().getUploadExtensionsToS3(), getAppSettings().getHlsHttpEndpoint(), getAppSettings().isAddDateTimeToHlsFileName());
+		hlsMuxer.setWebVttTracks(webVttTracks.values());
 		hlsMuxer.setHlsParameters(hlsListSize, hlsTime, hlsPlayListType, getAppSettings().getHlsflags(), 
 									getAppSettings().getHlsEncryptionKeyInfoFile(), getAppSettings().getHlsSegmentType());
 		hlsMuxer.setDeleteFileOnExit(deleteHLSFilesOnExit);
@@ -1856,6 +1881,37 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 		}
 	}
 
+	/**
+	 * Registers a source stream that an ingest implementation will convert to WebVTT.
+	 * Registration must happen before {@link #init(IScope, String, boolean)}.
+	 */
+	public void registerWebVttTrack(int inputStreamIndex, String language, String name) {
+		WebVttTrack track = new WebVttTrack(inputStreamIndex, language, name);
+		webVttTracks.put(inputStreamIndex, track);
+		synchronized (muxerList) {
+			for (Muxer muxer : muxerList) {
+				if (muxer instanceof HLSMuxer hlsMuxer) {
+					hlsMuxer.addWebVttTrack(track);
+				}
+			}
+		}
+		logger.debug("WebVTT track registered for stream:{} inputIndex:{} language:{} name:{}",
+				streamId, inputStreamIndex, track.language(), track.name());
+	}
+
+	public void writeWebVttCue(int inputStreamIndex, WebVttCue cue) {
+		if (!webVttTracks.containsKey(inputStreamIndex)) {
+			return;
+		}
+		synchronized (muxerList) {
+			for (Muxer muxer : muxerList) {
+				if (muxer instanceof HLSMuxer hlsMuxer) {
+					hlsMuxer.writeWebVttCue(inputStreamIndex, cue);
+				}
+			}
+		}
+	}
+
 	public synchronized void writeTrailer() {
 		packetFeeder.writeTrailer();
 		for (Muxer muxer : muxerList) {
@@ -3001,12 +3057,14 @@ public class MuxAdaptor implements IRecordingListener, IEndpointStatusListener {
 	}
 
 	public void setVideoTimeBase(AVRational videoTimeBase) {
-		this.videoTimeBase = videoTimeBase;
+		if(videoTimeBase != null)
+			this.videoTimeBase = videoTimeBase;
 	}
 
 
 	public void setAudioTimeBase(AVRational audioTimeBase) {
-		this.audioTimeBase = audioTimeBase;
+		if(audioTimeBase != null)
+			this.audioTimeBase = audioTimeBase;
 	}
 
 	public Vertx getVertx() {
