@@ -712,13 +712,16 @@ public class MongoStore extends DataStore {
 	}
 
 	@Override
-	public Map<String, Long> getHeldStreamFetcherSourceCounts() {
+	public Map<String, Long> getHeldStreamFetcherSourceCounts(Set<String> excludedStreamIds) {
 		long startTime = System.nanoTime();
 		Map<String, Long> counts = new HashMap<>();
 		synchronized(broadcastLock) {
 			try {
-				counts = datastore.find(Broadcast.class).filter(Filters.ne(FETCHER_NODE, null))
-						.iterator(new FindOptions().projection().include(FETCHER_NODE)).toList().stream()
+				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.ne(FETCHER_NODE, null));
+				if (!excludedStreamIds.isEmpty()) {
+					query.filter(Filters.nin(STREAM_ID, excludedStreamIds));
+				}
+				counts = query.iterator(new FindOptions().projection().include(FETCHER_NODE)).toList().stream()
 						.collect(Collectors.groupingBy(Broadcast::getFetcherNode, Collectors.counting()));
 			} catch (Exception e) {
 				logger.error(ExceptionUtils.getStackTrace(e));

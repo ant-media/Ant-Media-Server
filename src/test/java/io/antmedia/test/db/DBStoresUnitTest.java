@@ -1,5 +1,6 @@
 package io.antmedia.test.db;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -872,6 +873,8 @@ public class DBStoresUnitTest {
 				dataStore.getOrphanStreamFetcherSources(List.of()).stream().map(Broadcast::getStreamId).collect(Collectors.toSet()));
 
 		assertEquals(Map.of("10.0.0.1", 2L, "10.0.0.2", 2L), dataStore.getHeldStreamFetcherSourceCounts());
+		assertThat(dataStore.getHeldStreamFetcherSourceCounts(Set.of(heldBy1, stoppedHeldBy1, heldBy2)))
+				.containsExactlyEntriesOf(Map.of("10.0.0.2", 1L));
 	}
 
 	public void testClearStreamInfoList(DataStore dataStore) {
