@@ -50,16 +50,18 @@ public class SPSParser extends Parser {
 
 	    readExponentialGolombCode();
 	    
+	    int chromaFormatIdc = 1;
+	    int separateColourPlaneFlag = 0;
 	    if( profileIdc == 100 || profileIdc == 110 ||
 	        profileIdc == 122 || profileIdc == 244 ||
 	        profileIdc == 44 || profileIdc == 83 ||
 	        profileIdc == 86 || profileIdc == 118 )
 	    {
-	        int chromaFormatIdc = readExponentialGolombCode();
+	        chromaFormatIdc = readExponentialGolombCode();
 
 	        if( chromaFormatIdc == 3 )
 	        {
-	            int residual_colour_transform_flag = readBit();         
+	            separateColourPlaneFlag = readBit();
 	        }
 	        int bit_depth_luma_minus8 = readExponentialGolombCode();        
 	        int bit_depth_chroma_minus8 = readExponentialGolombCode();      
@@ -130,8 +132,18 @@ public class SPSParser extends Parser {
 	    }
 	    int vui_parameters_present_flag = readBit();
 
-	    width = ((picWidthInMbsMinus1 +1)*16) - frameCropRightOffset *2 - frameCropLeftOffset *2;
-	    height = ((2 - frameMbsOnlyFlag)* (picHeightInMapUnitsMinus1 +1) * 16) - (frameCropBottomOffset* 2) - (frameCropTopOffset* 2);
+	    // crop offsets are in CropUnitX / CropUnitY units, see H.264 7.4.2.1.1
+	    int chromaArrayType = separateColourPlaneFlag == 1 ? 0 : chromaFormatIdc;
+	    int cropUnitX = 1;
+	    int cropUnitY = 2 - frameMbsOnlyFlag;
+	    if (chromaArrayType != 0)
+	    {
+	        cropUnitX = chromaArrayType == 3 ? 1 : 2;
+	        cropUnitY *= chromaArrayType == 1 ? 2 : 1;
+	    }
+
+	    width = ((picWidthInMbsMinus1 +1)*16) - (frameCropLeftOffset + frameCropRightOffset) * cropUnitX;
+	    height = ((2 - frameMbsOnlyFlag)* (picHeightInMapUnitsMinus1 +1) * 16) - (frameCropTopOffset + frameCropBottomOffset) * cropUnitY;
 	    
 
 	}
