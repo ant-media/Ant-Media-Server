@@ -28,6 +28,7 @@ import io.antmedia.AppSettings;
 import io.antmedia.datastore.db.DataStore;
 import io.antmedia.datastore.db.InMemoryDataStore;
 import io.antmedia.datastore.db.types.Broadcast;
+import io.antmedia.datastore.db.types.BroadcastUpdate;
 import io.antmedia.datastore.db.types.ConnectionEvent;
 import io.antmedia.datastore.db.types.Subscriber;
 import io.antmedia.muxer.IAntMediaStreamHandler;
@@ -181,7 +182,7 @@ public class HlsViewerStatsTest {
 	
 		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
 		Map<String, String> map = viewerStats.getSessionId2subscriberId();
-		assertTrue(map.isEmpty());
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(map::isEmpty);
 		
 	}
 	
@@ -208,6 +209,25 @@ public class HlsViewerStatsTest {
 		assertEquals(1, viewerStats.getViewerCount(streamId));
 		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
 		assertFalse(viewerStats.getSessionId2subscriberId().containsKey("fingerprint"));
+	}
+
+	@Test
+	public void testResetViewerMapClearsIncreaseCounter() {
+		HlsViewerStats viewerStats = new HlsViewerStats();
+		viewerStats.setVertx(vertx);
+		viewerStats.setDataStore(new InMemoryDataStore("datastore"));
+		viewerStats.setServerSettings(new ServerSettings());
+
+		String streamId = String.valueOf((Math.random() * 999999));
+
+		viewerStats.registerNewViewer(streamId, "sessionId", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getIncreaseCounterMap(streamId) == 1);
+
+		//pending increment must not leak into the next session with the same stream id
+		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getIncreaseCounterMap(streamId) == 0);
 	}
 
 	@Test
@@ -260,6 +280,7 @@ public class HlsViewerStatsTest {
 			Broadcast broadcast = new Broadcast();
 			broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
 			broadcast.setName("name");
+			broadcast.setUpdateTime(System.currentTimeMillis());
 			
 			doReturn(true).when(viewerStats).isStreaming(Mockito.any());			
 
@@ -326,11 +347,17 @@ public class HlsViewerStatsTest {
 			
 			// Check viewer is online
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 1);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 1;
+					});
 			
 			// Wait some time for detect disconnect
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 0);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 0;
+					});
 			
 			assertEquals(0, viewerStats.getViewerCount(streamId));
 			assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
@@ -429,6 +456,7 @@ public class HlsViewerStatsTest {
 			Broadcast broadcast = new Broadcast();
 			broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
 			broadcast.setName("name");
+			broadcast.setUpdateTime(System.currentTimeMillis());
 			
 			doReturn(true).when(viewerStats).isStreaming(Mockito.any());			
 
@@ -458,11 +486,17 @@ public class HlsViewerStatsTest {
 			
 			// Check viewer is online
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 1);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 1;
+					});
 			
 			// Wait some time for detect disconnect
 			Awaitility.await().atMost(20, TimeUnit.SECONDS).until(
-					()-> dsf.getDataStore().get(streamId).getHlsViewerCount() == 0);
+					()-> {
+						refreshUpdateTime(dsf.getDataStore(), streamId);
+						return dsf.getDataStore().get(streamId).getHlsViewerCount() == 0;
+					});
 			
 			assertEquals(0, viewerStats.getViewerCount(streamId));
 			assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
@@ -508,6 +542,13 @@ public class HlsViewerStatsTest {
 		}
 		
 		
+	}
+
+	// a live publisher keeps updateTime fresh, Broadcast.getStatus() needs it to report broadcasting
+	private static void refreshUpdateTime(DataStore dataStore, String streamId) {
+		BroadcastUpdate update = new BroadcastUpdate();
+		update.setUpdateTime(System.currentTimeMillis());
+		dataStore.updateBroadcastFields(streamId, update);
 	}
 
 }
