@@ -8,6 +8,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.antmedia.AntMediaApplicationAdapter;
 import io.antmedia.AppSettings;
 import io.antmedia.datastore.db.types.Subscriber;
 import io.antmedia.datastore.db.types.Token;
@@ -28,7 +29,7 @@ public class TokenFilterManager extends AbstractFilter   {
 	public static final String NOT_INITIALIZED= "Not initialized";
 	protected static Logger logger = LoggerFactory.getLogger(TokenFilterManager.class);
 	public static final String TOKEN_HEADER_FOR_NODE_COMMUNICATION = "ClusterAuthorization";
-	private static final String STREAMS_PATH = "/streams/";
+	private static final String STREAMS_URI_PREFIX = "/" + AntMediaApplicationAdapter.STREAMS + "/";
 	private static final String M3U8_EXTENSION = ".m3u8";
 	private static final Pattern WEBVTT_SUBTITLE_FILE_SUFFIX_PATTERN = Pattern.compile(
 			"_subtitles_\\d+(?:_\\d+)?\\.(?:m3u8|vtt)$");
@@ -188,19 +189,19 @@ public class TokenFilterManager extends AbstractFilter   {
 		int endIndex;
 		int startIndex = requestURI.indexOf('/');
 
-		if (requestURI.contains(STREAMS_PATH)) {
-			requestURI = requestURI.substring(requestURI.indexOf(STREAMS_PATH) + STREAMS_PATH.length() - 1);
+		if (requestURI.contains(STREAMS_URI_PREFIX)) {
+			requestURI = requestURI.substring(requestURI.indexOf(STREAMS_URI_PREFIX) + STREAMS_URI_PREFIX.length() - 1);
 			if (requestURI.startsWith("/drm/")) {
 				requestURI = requestURI.substring(5);
 				return requestURI.substring(0, requestURI.indexOf("/"));
 			}
 		}
 
-		if (requestURI.matches(".*_[0-9]+_init\\.mp4$")) {
+		if (requestURI.matches(".*_\\d+_init\\.mp4$")) {
 			String resourceName = requestURI.substring(requestURI.lastIndexOf('/') + 1);
 			String nameWithoutInitSuffix = resourceName.substring(0, resourceName.length() - "_init.mp4".length());
 			String streamName = nameWithoutInitSuffix.substring(0, nameWithoutInitSuffix.lastIndexOf('_'));
-			return getStreamId(STREAMS_PATH + streamName + M3U8_EXTENSION, suffixFormat);
+			return getStreamId(STREAMS_URI_PREFIX + streamName + M3U8_EXTENSION, suffixFormat);
 		}
 
 		if(requestURI.contains("m4s") || requestURI.contains("mpd")) {
