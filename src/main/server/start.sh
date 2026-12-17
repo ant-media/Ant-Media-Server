@@ -28,7 +28,7 @@
 #
 # -k: Kafka Address: Provide the Kafka URL address to collect data. (It must contain the port number. Example: localhost:9092)
 #
-# -j: JVM Memory Options (e.g. -Xms1g -Xmx4g): Set the initial Java heap size. Default value is 1g. (Example usage: ./start.sh -j "-Xms1g -XmX4g")
+# -j: JVM Memory Options (e.g. -Xms1g -Xmx4g): Set the initial Java heap size. Default value is 1g. (Example usage: ./start.sh -j "-Xms1g -Xmx4g")
 #
 # -c: CPU Limit: Set the CPU limit percentage that server does not exceed. Default value is 75. 
 #       If CPU is more than this value, server reports highResourceUsage and does not allow publish or play.
