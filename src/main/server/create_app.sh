@@ -21,7 +21,7 @@ usage() {
   echo "Deploy as a directory" 
   echo "$0 -n live "
   echo "Deploy as war file"
-  echo "$0 -n live -w false "
+  echo "$0 -n live -w true "
   echo " "
   echo "If you have any question, send e-mail to contact@antmedia.io"
 }
