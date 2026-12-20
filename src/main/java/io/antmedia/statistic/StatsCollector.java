@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalDouble;
 import java.util.Properties;
 import java.util.Queue;
 import java.util.Set;
@@ -20,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.ToLongFunction;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.IntStream;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -45,6 +48,7 @@ import org.red5.server.Launcher;
 import org.red5.server.api.IServer;
 import org.red5.server.api.listeners.IScopeListener;
 import org.red5.server.api.scope.IScope;
+import org.red5.server.api.scope.ScopeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
@@ -239,6 +243,10 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 	private int appMetricsHistorySize = 2880;
 	private long appMetricsTimerId = -1;
 	private final Map<String, Queue<AppSample>> appMetricsHistory = new ConcurrentHashMap<>();
+	// Live streams of all apps from the last app sample, cluster-wide like the counts it sums, so the
+	// resource history's live series matches applications-info. -1 while the app sampler is off or
+	// has not run yet: the resource history falls back to this node's streams then.
+	private volatile int allAppsLiveStreams = -1;
 
 	// Per-stream metric history, keyed app -> streamId. Push-fed from setQualityParameters on each
 	// quality update (~STAT_UPDATE_PERIOD_MS), so no timer here; in-memory only (lost on restart).
@@ -886,7 +894,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 		historyTimerId = getVertx().setPeriodic(historySamplePeriod, l -> sampleResourceHistory());
 	}
 
-	private void sampleResourceHistory() {
+	void sampleResourceHistory() {
 		try {
 			sampleNetwork();
 
@@ -894,13 +902,14 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 			long availableMemory = SystemUtils.osAvailableMemory();
 			long usedMemory = availableMemory > 0 && availableMemory < totalMemory
 					? totalMemory - availableMemory : SystemUtils.osInUsePhysicalMemory();
+			int liveStreams = allAppsLiveStreams;
 			resourceHistory.offer(new ResourceSample(
 					cpuLoad,
 					percent(usedMemory, totalMemory),
 					percent(SystemUtils.osHDInUseSpace(null), SystemUtils.osHDTotalSpace(null)),
 					percent(SystemUtils.jvmInUseMemory(), SystemUtils.jvmMaxMemory()),
 					getDBQueryAverageTimeMs(),
-					getLocalLiveStreamCount(),
+					liveStreams >= 0 ? liveStreams : getLocalLiveStreamCount(),
 					(int) Math.round(netOutMbps),
 					(int) Math.round(netInMbps)));
 			while (resourceHistory.size() > historySize) {
@@ -1031,8 +1040,13 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 		}, true);
 	}
 
-	private void sampleAppMetrics() {
+	void sampleAppMetrics() {
+		int liveStreams = 0;
 		for (IScope scope : scopes) {
+			// a room scope (rtmp://host/app/room) shares its app's data store, it would count the app twice
+			if (scope.getType() != ScopeType.APPLICATION) {
+				continue;
+			}
 			try {
 				AntMediaApplicationAdapter adaptor = getAppAdaptor(scope.getContext().getApplicationContext());
 				String appName = scope.getName();
@@ -1041,6 +1055,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 					continue;
 				}
 				AppSample sample = new AppSample(dataStore.getTotalViewersCount(), (int) dataStore.getActiveBroadcastCount());
+				liveStreams += sample.streams;
 				Queue<AppSample> ring = appMetricsHistory.computeIfAbsent(appName, k -> new ConcurrentLinkedQueue<>());
 				ring.offer(sample);
 				while (ring.size() > appMetricsHistorySize) {
@@ -1051,6 +1066,7 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 				logger.warn("Cannot sample app metrics for {}: {}", scope.getName(), e.getMessage());
 			}
 		}
+		allAppsLiveStreams = liveStreams;
 	}
 
 	@Override
@@ -1215,6 +1231,44 @@ public class StatsCollector implements IStatsCollector, ApplicationContextAware,
 
 	public int getLocalWebRTCViewers() {
 		return getWebRTCMetric(IWebRTCAdaptor::getNumberOfTotalViewers);
+	}
+
+	/**
+	 * @return players this node serves (WebRTC+HLS+DASH), edges pulling streams from it left out
+	 */
+	public int getLocalViewers() {
+		int count = getWebRTCMetric(IWebRTCAdaptor::getNumberOfTotalViewersExcludingEdges);
+		for (IScope scope : scopes) {
+			ApplicationContext context = scope.getContext().getApplicationContext();
+			for (String viewerStatsBeanName : List.of(HlsViewerStats.BEAN_NAME, DashViewerStats.BEAN_NAME)) {
+				if (context.containsBean(viewerStatsBeanName)) {
+					count += ((ViewerStats) context.getBean(viewerStatsBeanName)).getTotalViewerCountExcludingEdges();
+				}
+			}
+		}
+		return count;
+	}
+
+	/**
+	 * @return average utilization of this node's GPUs, null when it has none
+	 */
+	public Integer getLocalGPUUtilization() {
+		GPUUtils gpuUtils = GPUUtils.getInstance();
+		OptionalDouble average = IntStream.range(0, gpuUtils.getDeviceCount()).map(gpuUtils::getGPUUtilization).filter(utilization -> utilization >= 0).average();
+		return average.isPresent() ? (int) Math.round(average.getAsDouble()) : null;
+	}
+
+	/**
+	 * @return this node's GPU model, "2x NVIDIA T4" for several of the same; null when it has none
+	 */
+	public String getLocalGPUModel() {
+		GPUUtils gpuUtils = GPUUtils.getInstance();
+		int deviceCount = gpuUtils.getDeviceCount();
+		List<String> names = IntStream.range(0, deviceCount).mapToObj(gpuUtils::getDeviceName).filter(Objects::nonNull).distinct().toList();
+		if (names.isEmpty()) {
+			return null;
+		}
+		return names.size() == 1 && deviceCount > 1 ? deviceCount + "x " + names.get(0) : String.join(", ", names);
 	}
 
 	private int getWebRTCMetric(java.util.function.ToIntFunction<IWebRTCAdaptor> metric) {
