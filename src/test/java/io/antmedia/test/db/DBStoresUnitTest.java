@@ -689,11 +689,12 @@ public class DBStoresUnitTest {
 
 		System.out.println("Stream count to be added: " + streamCount);
 
-		String streamId = null;
+		List<String> streamIds = new ArrayList<>();
 		for (int i = 0; i < streamCount; i++) {
 			Broadcast broadcast = new Broadcast(null, null);
 			broadcast.setOriginAdress(ServerSettings.getLocalHostAddress());
-			streamId = dataStore.save(broadcast);
+			String streamId = dataStore.save(broadcast);
+			streamIds.add(streamId);
 			logger.info("Saved streamId:{}", streamId);
 		}
 
@@ -708,32 +709,21 @@ public class DBStoresUnitTest {
 			numberOfStatusChangeStreams = streamCount;
 		}
 
-		int pageSize = 10;
-		numberOfStatusChangeStreams = (numberOfStatusChangeStreams / pageSize) * pageSize; //normalize
-		long pageCount = numberOfStatusChangeStreams / pageSize;
 		int numberOfCall = 0;
-		System.out.println("Number of status change stream count: " + numberOfStatusChangeStreams + 
-				" page Count: " + pageCount);
-		for (int i = 0; i < pageCount; i++) {
-
-			List<Broadcast> broadcastList = dataStore.getBroadcastList(i * pageSize, pageSize, null, null, null, null);
-			for (Broadcast broadcast : broadcastList) {
-				numberOfCall++;
-				logger.info("Updating streamId:{}", broadcast.getStreamId());  //log stream and check it if all of them different when this test fails
-				BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
-				broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
-				broadcastUpdate.setUpdateTime(System.currentTimeMillis());
-;				assertTrue(dataStore.updateBroadcastFields(broadcast.getStreamId(), broadcastUpdate));
-			}
-
+		System.out.println("Number of status change stream count: " + numberOfStatusChangeStreams);
+		//update by saved id: paging an unsorted list while updating can repeat or skip entries
+		for (String id : streamIds.subList(0, (int) numberOfStatusChangeStreams)) {
+			numberOfCall++;
+			BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+			broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+			broadcastUpdate.setUpdateTime(System.currentTimeMillis());
+			assertTrue(dataStore.updateBroadcastFields(id, broadcastUpdate));
 		}
 
 		assertTrue(numberOfCall > 0);
 		assertEquals(numberOfCall, numberOfStatusChangeStreams);
 		//check that active broadcast exactly the same as changed above
 
-		//////this test is sometimes failing below, I think streamId may not be unique so I logged above to confirm it - mekya
-		//yes the streamId is not unique, we need to improve  - mekya Aug 11, 2024
 		assertEquals(numberOfStatusChangeStreams, dataStore.getActiveBroadcastCount());
 
 		assertEquals(numberOfStatusChangeStreams, dataStore.getLocalLiveBroadcastCount(ServerSettings.getLocalHostAddress()));
@@ -742,17 +732,12 @@ public class DBStoresUnitTest {
 		assertEquals(numberOfStatusChangeStreams, localLiveBroadcasts.size());
 
 		//change all streams to finished
-		streamCount = dataStore.getTotalBroadcastNumber();
-		pageCount = streamCount / pageSize + ((streamCount % pageSize) > 0 ? 1 : 0);
-		for (int i = 0; i < pageCount; i++) {
-
-			List<Broadcast> broadcastList = dataStore.getBroadcastList(i * pageSize, pageSize, null, null, null, null);
-			for (Broadcast broadcast : broadcastList) {
-				assertTrue(dataStore.updateStatus(broadcast.getStreamId(), AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED));
-				assertEquals(0, broadcast.getWebRTCViewerCount());
-				assertEquals(0, broadcast.getHlsViewerCount());
-				assertEquals(0, broadcast.getRtmpViewerCount());
-			}
+		for (String id : streamIds) {
+			Broadcast broadcast = dataStore.get(id);
+			assertEquals(0, broadcast.getWebRTCViewerCount());
+			assertEquals(0, broadcast.getHlsViewerCount());
+			assertEquals(0, broadcast.getRtmpViewerCount());
+			assertTrue(dataStore.updateStatus(id, AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED));
 		}
 
 		//check that no active broadcast
