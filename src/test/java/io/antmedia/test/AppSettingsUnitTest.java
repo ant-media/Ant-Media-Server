@@ -735,6 +735,9 @@ public class AppSettingsUnitTest {
 		appSettings.setStreamFetcherMaxRetryAttempts(3);
 		assertEquals(3, appSettings.getStreamFetcherMaxRetryAttempts());
 
+		assertFalse(appSettings.isStreamFetcherRebalanceEnabled());
+		appSettings.setStreamFetcherRebalanceEnabled(true);
+		assertTrue(appSettings.isStreamFetcherRebalanceEnabled());
 		assertTrue(appSettings.isSystemDataChannelMessagesEnabled());
 
 		//if we add a new field, we just need to check its default value in this test
@@ -743,7 +746,7 @@ public class AppSettingsUnitTest {
 
 		assertThat(numberOfFields)
 				.as("When an AppSettings field is added or removed, check its default value and update the field count")
-				.isEqualTo(190);
+				.isEqualTo(191);
 	}
 
 
