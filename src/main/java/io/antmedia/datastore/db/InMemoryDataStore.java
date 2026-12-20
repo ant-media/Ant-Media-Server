@@ -136,30 +136,8 @@ public class InMemoryDataStore extends DataStore {
 
 	@Override
 	public boolean removeEndpoint(String id, Endpoint endpoint, boolean checkRTMPUrl) {
-		boolean result = false;
 		Broadcast broadcast = broadcastMap.get(id);
-		if (broadcast != null && endpoint != null) {
-			List<Endpoint> endPointList = broadcast.getEndPointList();
-			if (endPointList != null) {
-				for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-					Endpoint endpointItem = iterator.next();
-					if(checkRTMPUrl) {
-						if (endpointItem.getEndpointUrl().equals(endpoint.getEndpointUrl())) {
-							iterator.remove();
-							result = true;
-							break;
-						}
-					}
-					else if (endpointItem.getEndpointServiceId().equals(endpoint.getEndpointServiceId())) {
-						iterator.remove();
-						result = true;
-						break;
-					}
-				}
-
-			}
-		}
-		return result;
+		return broadcast != null && endpoint != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl);
 	}
 
 	@Override
@@ -282,9 +260,10 @@ public class InMemoryDataStore extends DataStore {
 	}
 
 	@Override
-	public synchronized Map<String, Long> getHeldStreamFetcherSourceCounts() {
-		return broadcastMap.values().stream()
-				.map(Broadcast::getFetcherNode)
+	public synchronized Map<String, Long> getHeldStreamFetcherSourceCounts(Set<String> excludedStreamIds) {
+		return broadcastMap.entrySet().stream()
+				.filter(entry -> !excludedStreamIds.contains(entry.getKey()))
+				.map(entry -> entry.getValue().getFetcherNode())
 				.filter(Objects::nonNull)
 				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
 	}

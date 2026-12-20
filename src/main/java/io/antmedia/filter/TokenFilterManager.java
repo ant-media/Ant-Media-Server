@@ -8,6 +8,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.antmedia.AntMediaApplicationAdapter;
 import io.antmedia.AppSettings;
 import io.antmedia.datastore.db.types.Subscriber;
 import io.antmedia.datastore.db.types.Token;
@@ -28,6 +29,8 @@ public class TokenFilterManager extends AbstractFilter   {
 	public static final String NOT_INITIALIZED= "Not initialized";
 	protected static Logger logger = LoggerFactory.getLogger(TokenFilterManager.class);
 	public static final String TOKEN_HEADER_FOR_NODE_COMMUNICATION = "ClusterAuthorization";
+	private static final String STREAMS_URI_PREFIX = "/" + AntMediaApplicationAdapter.STREAMS + "/";
+	private static final String M3U8_EXTENSION = ".m3u8";
 	private static final Pattern WEBVTT_SUBTITLE_FILE_SUFFIX_PATTERN = Pattern.compile(
 			"_subtitles_\\d+(?:_\\d+)?\\.(?:m3u8|vtt)$");
 
@@ -186,12 +189,19 @@ public class TokenFilterManager extends AbstractFilter   {
 		int endIndex;
 		int startIndex = requestURI.indexOf('/');
 
-		if (requestURI.contains("/streams/")) {
-			requestURI = requestURI.substring(requestURI.indexOf("/streams/") + "/streams".length());
+		if (requestURI.contains(STREAMS_URI_PREFIX)) {
+			requestURI = requestURI.substring(requestURI.indexOf(STREAMS_URI_PREFIX) + STREAMS_URI_PREFIX.length() - 1);
 			if (requestURI.startsWith("/drm/")) {
 				requestURI = requestURI.substring(5);
 				return requestURI.substring(0, requestURI.indexOf("/"));
 			}
+		}
+
+		if (requestURI.matches(".*_\\d+_init\\.mp4$")) {
+			String resourceName = requestURI.substring(requestURI.lastIndexOf('/') + 1);
+			String nameWithoutInitSuffix = resourceName.substring(0, resourceName.length() - "_init.mp4".length());
+			String streamName = nameWithoutInitSuffix.substring(0, nameWithoutInitSuffix.lastIndexOf('_'));
+			return getStreamId(STREAMS_URI_PREFIX + streamName + M3U8_EXTENSION, suffixFormat);
 		}
 
 		if(requestURI.contains("m4s") || requestURI.contains("mpd")) {
@@ -221,7 +231,7 @@ public class TokenFilterManager extends AbstractFilter   {
 
 
 		//if request is adaptive file (ending with _adaptive.m3u8)
-		endIndex = requestURI.lastIndexOf(MuxAdaptor.ADAPTIVE_SUFFIX + ".m3u8");
+		endIndex = requestURI.lastIndexOf(MuxAdaptor.ADAPTIVE_SUFFIX + M3U8_EXTENSION);
 		if (endIndex != -1) {
 			return requestURI.substring(requestURI.lastIndexOf("/")+1, endIndex);
 		}
@@ -257,7 +267,7 @@ public class TokenFilterManager extends AbstractFilter   {
 		}
 
 		//if just the m3u8 file
-		endIndex = requestURI.lastIndexOf(".m3u8");
+		endIndex = requestURI.lastIndexOf(M3U8_EXTENSION);
 		if (endIndex != -1) {
 			return requestURI.substring(requestURI.lastIndexOf("/")+1, endIndex);
 		}

@@ -188,32 +188,10 @@ public abstract class MapBasedDataStore extends DataStore
 		boolean result = false;
 		synchronized (this) {
 			if (id != null && endpoint != null) {
-
 				Broadcast broadcast = getBroadcastFromMap(id);
-				if (broadcast != null) {
-
-					List<Endpoint> endPointList = broadcast.getEndPointList();
-					if (endPointList != null) {
-						for (Iterator<Endpoint> iterator = endPointList.iterator(); iterator.hasNext();) {
-							Endpoint endpointItem = iterator.next();
-							if (checkRTMPUrl) {
-								if (endpointItem.getEndpointUrl().equals(endpoint.getEndpointUrl())) {
-									iterator.remove();
-									result = true;
-									break;
-								}
-							} else if (endpointItem.getEndpointServiceId().equals(endpoint.getEndpointServiceId())) {
-								iterator.remove();
-								result = true;
-								break;
-							}
-						}
-
-						if (result) {
-							broadcast.setEndPointList(endPointList);
-							setBroadcastToMap(broadcast, id);
-						}
-					}
+				if (broadcast != null && broadcast.removeEndpoint(endpoint, checkRTMPUrl)) {
+					setBroadcastToMap(broadcast, id);
+					result = true;
 				}
 			}
 		}
@@ -467,10 +445,11 @@ public abstract class MapBasedDataStore extends DataStore
 	}
 
 	@Override
-	public Map<String, Long> getHeldStreamFetcherSourceCounts() {
+	public Map<String, Long> getHeldStreamFetcherSourceCounts(Set<String> excludedStreamIds) {
 		long startTime = System.nanoTime();
-		Map<String, Long> counts = map.values().stream()
-				.map(json -> gson.fromJson(json, Broadcast.class).getFetcherNode())
+		Map<String, Long> counts = map.entrySet().stream()
+				.filter(entry -> !excludedStreamIds.contains(entry.getKey()))
+				.map(entry -> gson.fromJson(entry.getValue(), Broadcast.class).getFetcherNode())
 				.filter(Objects::nonNull)
 				.collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
 		long elapsedNanos = System.nanoTime() - startTime;
