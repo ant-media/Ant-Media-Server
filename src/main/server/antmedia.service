@@ -18,6 +18,8 @@ TimeoutStopSec=10
 SuccessExitStatus=143
 User=antmedia
 Group=antmedia
+# lets AMS bind port 80 for Let's Encrypt, it listens there only while the domain is being validated
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 StandardOutput=null
 StandardError=append:/usr/local/antmedia/log/antmedia-error.log
 
