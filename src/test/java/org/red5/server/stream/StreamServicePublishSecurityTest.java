@@ -163,7 +163,7 @@ class StreamServicePublishSecurityTest extends UnitTestBase<StreamService> {
 						false, "camera.v1", queryParameters),
 				new PublishCase("LiveApp", "camera.v1/token123/alice/123456", false, "camera.v1", pathParameters),
 				new PublishCase("LiveApp", "camera.v1%2Ftoken123%2Falice%2F123456", false, "camera.v1", pathParameters),
-				new PublishCase("LiveApp/room", "camera.v1", false, "camera.v1", null),
+				new PublishCase("LiveApp/room", "camera.v1", false, "room_camera.v1", null),
 				new PublishCase("LiveApp/camera.v1", "token123/alice/123456", true, "camera.v1", pathParameters));
 		return publishes.stream().flatMap(publish -> publishModes().map(mode -> Arguments.of(publish, mode)));
 	}
