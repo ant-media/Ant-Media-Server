@@ -26,8 +26,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.PropertySource;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import dev.morphia.annotations.Entity;
 import dev.morphia.annotations.Field;
@@ -354,14 +356,18 @@ public class AppSettings implements Serializable {
 
 	/**
 	 * Enable low latency DASH, this setting is effective if DASH is enabled
+	 * Keep the JSON name used by the management console; accept the inferred bean name for compatibility.
 	 */
 	@Value ( "${dashEnableLowLatency:true}" )
+	@Setter(onMethod_ = {@JsonProperty("lLDashEnabled"), @JsonAlias("lldashEnabled")})
 	private boolean lLDashEnabled=true;
 
 	/**
 	 * Enable low latency HLS via DASH muxer, LL-HLS is effective if DASH is enabled.
+	 * Keep the JSON name used by the management console; accept the inferred bean name for compatibility.
 	 */
 	@Value ( "${hlsEnableLowLatency:false}" )
+	@Setter(onMethod_ = {@JsonProperty("lLHLSEnabled"), @JsonAlias("llhlsenabled")})
 	private boolean lLHLSEnabled=false;
 
 	/**
@@ -600,6 +606,15 @@ public class AppSettings implements Serializable {
 	 */
 	@Value( "${streamFetcherMaxRetryAttempts:-1}" )
 	private int streamFetcherMaxRetryAttempts = -1;
+
+	/**
+	 * Whether the cluster leader may move this application's running stream sources to another node to balance the
+	 * nodes. How and how often is set server wide (streamSourceRebalancePeriodMs and the settings next to it in
+	 * red5.properties). Each move interrupts its source for a few seconds.
+	 * Default value is false
+	 */
+	@Value( "${streamFetcherRebalanceEnabled:false}" )
+	private boolean streamFetcherRebalanceEnabled = false;
 
 
 	/**
@@ -1028,6 +1043,14 @@ public class AppSettings implements Serializable {
 	 */
 	@Value("${dataChannelEnabled:true}")
 	private boolean dataChannelEnabled = true;
+
+	/**
+	 * Enable/Disable system-generated data channel messages such as track assignments,
+	 * audio levels, participant role updates and player lifecycle events.
+	 * Application messages sent by publishers, players or the REST API are not affected.
+	 */
+	@Value("${systemDataChannelMessagesEnabled:true}")
+	private boolean systemDataChannelMessagesEnabled = true;
 
 
 	/**
@@ -1857,6 +1880,7 @@ public class AppSettings implements Serializable {
 		restartStreamFetcherPeriod = 0;
 		streamFetcherRetryDelayMs = 3000;
 		streamFetcherMaxRetryAttempts = -1;
+		streamFetcherRebalanceEnabled = false;
 		webRTCFrameRate = 20;
 		hashControlPlayEnabled = false;
 		hashControlPublishEnabled = false;
