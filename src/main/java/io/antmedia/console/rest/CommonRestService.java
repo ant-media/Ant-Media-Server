@@ -8,8 +8,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -22,8 +20,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import org.apache.commons.codec.binary.Hex;
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.http.HttpEntity;
 import org.apache.http.client.config.RequestConfig;
@@ -982,89 +978,31 @@ public class CommonRestService {
 			InputStream privateKeyFile, FormDataContentDisposition privateKeyFileDetail,
 			InputStream chainFile, FormDataContentDisposition chainFileDetail)
 	{
-		//check if the parameters are valid
-		boolean parametersValid = false;
-		String responseMessage = null;
-
-		SslConfigurator sslConfigurator = new SslConfigurator();
-
-		File sslTempDir = null;
-
 		SslConfigurationType sslConfigurationType = getSSLConfigurationType(type);
 
 		String fqdn = extractFQDN(domainName);
-		if (fqdn == null && sslConfigurationType != SslConfigurationType.ANTMEDIA_SUBDOMAIN) 
+		if (fqdn == null && sslConfigurationType != SslConfigurationType.ANTMEDIA_SUBDOMAIN)
 		{
 			//return invalid if there is no fqdn except for antmedia.cloud subdomain
-			responseMessage = "Invalid domain name parameter";
+			return new Result(false, "Invalid domain name parameter");
 		}
-		else if (sslConfigurationType == SslConfigurationType.CUSTOM_CERTIFICATE) 
+		if (sslConfigurationType == SslConfigurationType.CUSTOM_CERTIFICATE && !isCustomCertificateParamsValid(fullChainFile, fullChainFileDetail,
+				privateKeyFile, privateKeyFileDetail, chainFile, chainFileDetail))
 		{
-
-			if (isCustomCertificateParamsValid(fullChainFile, fullChainFileDetail, privateKeyFile,
-					privateKeyFileDetail, chainFile, chainFileDetail)
-					) 
-			{
-				//save the files to the tmp directory
-				String systemTempDir = System.getProperty("java.io.tmpdir");
-				String sslTempDirName = "ssl-tmp-ant-media";
-				sslTempDir = new File(systemTempDir, sslTempDirName);
-				sslTempDir.mkdirs();
-
-				File fullChainOutputFile = new File(sslTempDir, FilenameUtils.getName(fullChainFileDetail.getFileName()));
-				File privateKeyOutputFile = new File(sslTempDir, FilenameUtils.getName(privateKeyFileDetail.getFileName()));
-				File chainOutputFile = new File(sslTempDir, FilenameUtils.getName(chainFileDetail.getFileName()));
-				sslConfigurator.setFullChainFile(fullChainOutputFile);
-				sslConfigurator.setPrivateKeyFile(privateKeyOutputFile);
-				sslConfigurator.setChainFile(chainOutputFile);
-
-				Result tmp = prepareCertificateFiles(fullChainFile, fullChainOutputFile, privateKeyFile,
-						privateKeyOutputFile, chainFile, chainOutputFile);
-
-				parametersValid = tmp.isSuccess();
-				responseMessage = tmp.getMessage();
-
-			}
-			else {
-				responseMessage = "Missing parameters for custom SSL certificate. Please provide domain name, fullChain, private key, and chain";
-			}
-
+			return new Result(false, "Missing parameters for custom SSL certificate. Please provide domain name, fullChain, private key, and chain");
 		}
-		else if (sslConfigurationType == SslConfigurationType.CUSTOM_DOMAIN || sslConfigurationType == SslConfigurationType.ANTMEDIA_SUBDOMAIN) 
+		if (sslConfigurationType != SslConfigurationType.CUSTOM_CERTIFICATE && sslConfigurationType != SslConfigurationType.CUSTOM_DOMAIN
+				&& sslConfigurationType != SslConfigurationType.ANTMEDIA_SUBDOMAIN)
 		{
-			parametersValid = true;	
+			return new Result(false, "Unknown SSL configuration type");
 		}
-		else 
+
+		SslConfigurator sslConfigurator = new SslConfigurator(getServerSettings());
+		Result result = sslConfigurator.configure(sslConfigurationType, fqdn, fullChainFile, privateKeyFile, chainFile);
+		if (result.isSuccess())
 		{
-			responseMessage = "Unknown SSL configuration type";
+			sslConfigurator.restartServer();
 		}
-
-		Result result = new Result(false);
-		if (parametersValid) 
-		{
-			sslConfigurator.setDomain(fqdn);
-			sslConfigurator.setType(sslConfigurationType);
-
-			String[] commandArgs = sslConfigurator.getCommandArgs();
-			if (commandArgs != null)
-			{
-				AdminApplication adminApplication = getApplication();
-				if (adminApplication != null) 
-				{
-					result.setSuccess(adminApplication.runConfiguredCommand(AdminApplication.ENABLE_SSL_COMMAND, commandArgs));
-				}
-			}
-			else {
-				result.setMessage("Undefined configuration type");
-			}
-		}
-		else {
-			result.setMessage(responseMessage);
-
-
-		}
-		deleteSSLTempDirIfExists(sslTempDir);
-
 		return result;
 	}
 
@@ -1091,36 +1029,6 @@ public class CommonRestService {
 				chainFile != null && chainFileDetail != null && chainFileDetail.getFileName() != null && !chainFileDetail.getFileName().isEmpty();
 	}
 
-
-	private Result prepareCertificateFiles(InputStream fullChainFile, File fullChainOutputFile,
-			InputStream privateKeyFile, File privateKeyOutputFile, InputStream chainFile,
-			File chainOutputFile) {
-		boolean result = false;
-		String message = null;
-		try {
-			Files.copy(fullChainFile, fullChainOutputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-			Files.copy(privateKeyFile, privateKeyOutputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-			Files.copy(chainFile, chainOutputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-			result = true;
-
-		} catch (IOException e) {
-			logger.error(ExceptionUtils.getStackTrace(e));
-			message = "Certificate file operation is not succesful due to " + e.getMessage();
-
-		}
-		return new Result(result, message);
-	}
-
-
-	private void deleteSSLTempDirIfExists(File sslTempDir) {
-		if (sslTempDir != null && sslTempDir.exists()) {
-			try {
-				FileUtils.forceDelete(sslTempDir);
-			} catch (IOException e) {
-				logger.error(ExceptionUtils.getStackTrace(e));
-			}
-		}
-	}
 
 	public String changeServerSettings(ServerSettings serverSettings){
 		String requestedHostAddress = serverSettings.getHostAddress();
