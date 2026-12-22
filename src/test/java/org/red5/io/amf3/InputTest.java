@@ -195,7 +195,7 @@ public class InputTest extends UnitTestBase<Input> {
 		assertThat(((ObjectProxy<?, ?>) decodedProxy).get("stream")).isEqualTo("cam1");
 
 		assertThat(decodedCollection).isInstanceOf(ArrayCollection.class);
-		assertThat(((ArrayCollection<?>) decodedCollection).toArray()).containsExactly("one", "two");
+		assertThat(((ArrayCollection<?>) decodedCollection).toArray(new Object[0])).containsExactly("one", "two");
 	}
 
 	@Test
