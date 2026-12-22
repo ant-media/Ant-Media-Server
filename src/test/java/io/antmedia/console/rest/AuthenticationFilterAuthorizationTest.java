@@ -211,6 +211,38 @@ class AuthenticationFilterAuthorizationTest extends UnitTestBase<AuthenticationF
 		check(user, "GET", "/rest", "/v2/admin-status", null, true);
 	}
 
+	@ParameterizedTest
+	@MethodSource("allAuthenticatedRoles")
+	void shouldAllowAnyAuthenticatedUserToLogOut(UserCase actor) throws Exception {
+		check(actor.user(), "DELETE", "/rest", "/v2/users/logout", null, true);
+	}
+
+	static Stream<UserCase> allAuthenticatedRoles() {
+		return Stream.of(UserType.values()).flatMap(role -> Stream.of(
+				modern("system", role), modern("LiveApp", role),
+				legacy("system", role), legacy("LiveApp", role)));
+	}
+
+	@Test
+	void shouldRequireAuthenticationAndDeleteMethodForLogout() throws Exception {
+		AuthenticationFilter filter = spy(new AuthenticationFilter());
+		doReturn(new ServerSettings()).when(filter).getServerSettings();
+		MockHttpServletRequest request = request("DELETE", "/rest", "/v2/users/logout", null);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNull();
+		assertThat(response.getStatus()).isEqualTo(403);
+		assertThat(response.getErrorMessage()).isEqualTo("Not authenticated user");
+
+		User reader = modern("LiveApp", UserType.READ_ONLY).user();
+		check(reader, "POST", "/rest", "/v2/users/logout", null, false);
+		check(reader, "GET", "/rest", "/v2/users/logout", null, false);
+		check(reader, "DELETE", "/rest", "/v2/users/logout/", null, false);
+	}
+
 	@Test
 	void shouldAuthorizeOnlyTheDeclaredSelfServiceMethods() throws Exception {
 		User reader = modern("LiveApp", UserType.READ_ONLY).user();

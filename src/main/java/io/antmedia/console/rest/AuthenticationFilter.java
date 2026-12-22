@@ -202,6 +202,9 @@ public class AuthenticationFilter extends AbstractFilter {
 				|| "/rest/v2/support/request".equals(path) || "/rest/v2/support/request/".equals(path))) {
 			return true;
 		}
+		if (HttpMethod.DELETE.equals(method) && "/rest/v2/users/logout".equals(path)) {
+			return true;
+		}
 
 		Matcher settings = APP_SETTINGS_PATH.matcher(path);
 		UserType role = getUserRole(user, settings.matches() ? settings.group(1) : CommonRestService.SCOPE_SYSTEM);
