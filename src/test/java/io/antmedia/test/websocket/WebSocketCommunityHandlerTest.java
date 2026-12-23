@@ -16,8 +16,9 @@ import io.antmedia.websocket.WebSocketCommunityHandler;
 import io.antmedia.websocket.WebSocketConstants;
 import jakarta.websocket.Session;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -162,8 +163,8 @@ public class WebSocketCommunityHandlerTest {
         assertEquals(WebSocketConstants.ICE_SERVER_CONFIG_NOTIFICATION, response.get(WebSocketConstants.COMMAND));
         assertEquals("stun:stun1.l.google.com:19302", response.get(WebSocketConstants.STUN_SERVER_URI));
         // Verify turn credentials are not present
-        assertEquals(null, response.get(WebSocketConstants.TURN_SERVER_USERNAME));
-        assertEquals(null, response.get(WebSocketConstants.TURN_SERVER_CREDENTIAL));
+        assertNull(response.get(WebSocketConstants.TURN_SERVER_USERNAME));
+        assertNull(response.get(WebSocketConstants.TURN_SERVER_CREDENTIAL));
         
         // 4. Test empty iceServers config
         when(appSettings.getIceServers()).thenReturn("");
@@ -174,7 +175,7 @@ public class WebSocketCommunityHandlerTest {
         captor = ArgumentCaptor.forClass(JSONObject.class);
         verify(webSocketCommunityHandler).sendMessage(captor.capture(), eq(session));
         response = captor.getValue();
-        assertEquals(null, response.get(WebSocketConstants.ICE_SERVERS));
+        assertNull(response.get(WebSocketConstants.ICE_SERVERS));
 
         // 5. Test invalid iceServers config (should log error and not put iceServers)
         when(appSettings.getIceServers()).thenReturn("invalid_json");
@@ -185,7 +186,7 @@ public class WebSocketCommunityHandlerTest {
         captor = ArgumentCaptor.forClass(JSONObject.class);
         verify(webSocketCommunityHandler).sendMessage(captor.capture(), eq(session));
         response = captor.getValue();
-        assertEquals(null, response.get(WebSocketConstants.ICE_SERVERS));
+        assertNull(response.get(WebSocketConstants.ICE_SERVERS));
     }
     
     @Test
