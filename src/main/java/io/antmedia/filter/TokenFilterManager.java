@@ -1,6 +1,10 @@
 package io.antmedia.filter;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -31,6 +35,8 @@ public class TokenFilterManager extends AbstractFilter   {
 	public static final String TOKEN_HEADER_FOR_NODE_COMMUNICATION = "ClusterAuthorization";
 	private static final String STREAMS_URI_PREFIX = "/" + AntMediaApplicationAdapter.STREAMS + "/";
 	private static final String M3U8_EXTENSION = ".m3u8";
+	private static final String SET_COOKIE_HEADER = "Set-Cookie";
+	private static final String SESSION_COOKIE_PREFIX = "JSESSIONID=";
 	private static final Pattern WEBVTT_SUBTITLE_FILE_SUFFIX_PATTERN = Pattern.compile(
 			"_subtitles_\\d+(?:_\\d+)?\\.(?:m3u8|vtt)$");
 
@@ -158,6 +164,7 @@ public class TokenFilterManager extends AbstractFilter   {
 					return; 
 				}
 			}
+			allowCrossSiteSessionCookie(httpRequest, httpResponse);
 			chain.doFilter(request, response);	
 		}
 		else if (HttpMethod.OPTIONS.equals(method)) {
@@ -167,6 +174,47 @@ public class TokenFilterManager extends AbstractFilter   {
 			httpResponse.sendError(HttpServletResponse.SC_FORBIDDEN, "Invalid Request Type");
 			logger.warn("Invalid method type({}) for stream: {} and request uri: {}", method, streamId, httpRequest.getRequestURI());
 		}
+	}
+
+	// Cross-site iframes drop default SameSite=Lax cookies, breaking follow-up range/segment requests
+	private void allowCrossSiteSessionCookie(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+		String forwardedProto = httpRequest.getHeader("X-Forwarded-Proto");
+		if (!httpRequest.isSecure()
+				&& (forwardedProto == null || !"https".equalsIgnoreCase(forwardedProto.split(",")[0].trim()))) {
+			return;
+		}
+		Collection<String> headers = httpResponse.getHeaders(SET_COOKIE_HEADER);
+		if (headers == null || headers.isEmpty()) {
+			return;
+		}
+		List<String> updated = new ArrayList<>(headers.size());
+		boolean changed = false;
+		for (String header : headers) {
+			if (header == null) {
+				continue;
+			}
+			String rewritten = addCrossSiteCookieAttributes(header);
+			changed |= !rewritten.equals(header);
+			updated.add(rewritten);
+		}
+		if (!changed) {
+			return;
+		}
+		httpResponse.setHeader(SET_COOKIE_HEADER, updated.get(0));
+		for (int i = 1; i < updated.size(); i++) {
+			httpResponse.addHeader(SET_COOKIE_HEADER, updated.get(i));
+		}
+	}
+
+	private static String addCrossSiteCookieAttributes(String header) {
+		String lower = header.toLowerCase(Locale.ROOT);
+		if (!header.startsWith(SESSION_COOKIE_PREFIX) || lower.contains("samesite=")) {
+			return header;
+		}
+		return header
+				+ (lower.contains("; secure") ? "" : "; Secure")
+				+ "; SameSite=None"
+				+ (lower.contains("; partitioned") ? "" : "; Partitioned");
 	}
 
 
