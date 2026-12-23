@@ -77,6 +77,7 @@ import org.w3c.dom.NodeList;
 
 import io.antmedia.cluster.IClusterNotifier;
 import io.antmedia.component.AppConfig;
+import io.antmedia.security.AcmeChallengeValve;
 import jakarta.security.auth.message.config.AuthConfigFactory;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
@@ -417,6 +418,10 @@ public class TomcatLoader extends LoaderBase implements InitializingBean, Dispos
 		for (Valve valve : valves) {
 			log.debug("Adding host valve: {}", valve);
 			((StandardHost) host).addValve(valve);
+		}
+		// added in code, upgrades keep the old jee-container.xml
+		if (host instanceof StandardHost standardHost) {
+			standardHost.addValve(new AcmeChallengeValve());
 		}
 		// add any additional hosts
 		if (hosts != null && !hosts.isEmpty()) {

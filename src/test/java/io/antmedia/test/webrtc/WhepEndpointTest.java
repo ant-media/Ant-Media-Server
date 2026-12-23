@@ -61,6 +61,11 @@ public class WhepEndpointTest {
 		assertEquals(403, response.getStatus());
 		assertEquals("forbidden", response.getEntity());
 
+		response = whepEndpoint.prepareResponse(new Result(false, "Stream is not live", Status.CONFLICT.getStatusCode()), null);
+		assertEquals(409, response.getStatus());
+		assertEquals(String.valueOf(WhepEndpoint.RETRY_AFTER_SECONDS), response.getHeaderString("Retry-After"));
+		assertEquals("Stream is not live", response.getEntity());
+
 		response = whepEndpoint.prepareResponse(new Result(true, "success"), null);
 		assertEquals(500, response.getStatus());
 

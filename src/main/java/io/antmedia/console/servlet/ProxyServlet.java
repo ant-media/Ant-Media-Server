@@ -20,6 +20,7 @@ import io.antmedia.console.rest.AuthenticationFilter;
 import io.antmedia.filter.JWTFilter;
 
 
+
 public class ProxyServlet extends URITemplateProxyServlet {
 
 	public static final long DASHBOARD_JWT_EXPIRE_MS = 60000;
@@ -27,6 +28,11 @@ public class ProxyServlet extends URITemplateProxyServlet {
 	@Override
 	protected void service(HttpServletRequest servletRequest, HttpServletResponse servletResponse)
 			throws ServletException, IOException {
+
+		if (servletRequest.getAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE) == null) {
+			servletResponse.sendError(HttpServletResponse.SC_FORBIDDEN);
+			return;
+		}
 
 		servletResponse.reset();
 		hopByHopHeaders.addHeader(new BasicHeader("X-Forwarded-For", null));

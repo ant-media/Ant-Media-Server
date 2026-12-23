@@ -142,7 +142,6 @@ public abstract class RestServiceBase {
 	public static final int HIGH_CPU_ERROR = -3;
 	public static final int FETCHER_NOT_STARTED_ERROR = -4;
 	public static final int INVALID_STREAM_NAME_ERROR = -5;
-	public static final int FETCH_REQUEST_REDIRECTED_TO_ORIGIN = -6;
 
 	public static final String HTTP = "http://";
 	public static final String RTSP = "rtsp://";
@@ -278,11 +277,15 @@ public abstract class RestServiceBase {
 		if (fqdn == null || fqdn.length() == 0) {
 			fqdn = serverSettings.getHostAddress();
 		}
-		broadcast.setOriginAdress(serverSettings.getHostAddress());
+		//a pulled source gets its origin once it is on air, from the node that fetches it
+		broadcast.setOriginAdress(AntMediaApplicationAdapter.isPulledSource(broadcast.getType()) ? null : serverSettings.getHostAddress());
+		//explicit, so only rows saved before the field existed fall back to its default
+		broadcast.setFetcherDesiredAction(Broadcast.FETCHER_DESIRED_ACTION_STOP);
 		if (absoluteStartTimeMs != 0) {
 			broadcast.setAbsoluteStartTimeMs(absoluteStartTimeMs);
 		}
 		removeEmptyPlayListItems(broadcast.getPlayListItemList());
+		removeInvalidEndpoints(broadcast.getEndPointList(), broadcast.getStreamId());
 		if (fqdn != null && fqdn.length() >= 0) {
 			broadcast.setRtmpURL("rtmp://" + fqdn + "/" + scopeName + "/");
 		}
@@ -461,8 +464,29 @@ public abstract class RestServiceBase {
 
 
 	protected Result updateBroadcast(String streamId, BroadcastUpdate updatedBroadcast) {
+		removeInvalidEndpoints(updatedBroadcast.getEndPointList(), streamId);
 		boolean result = getDataStore().updateBroadcastFields(streamId, updatedBroadcast);
 		return new Result(result);
+	}
+
+	private static void removeInvalidEndpoints(List<Endpoint> endPointList, String streamId)
+	{
+		if (endPointList != null)
+		{
+			Iterator<Endpoint> iterator = endPointList.iterator();
+			while (iterator.hasNext())
+			{
+				Endpoint endpoint = iterator.next();
+				String endpointUrl = endpoint != null ? endpoint.getEndpointUrl() : null;
+				if (endpointUrl == null || !endpointUrl.contains("://"))
+				{
+					logger.warn("Endpoint with invalid url:{} is removed from broadcast:{}",
+							String.valueOf(endpointUrl).replaceAll(REPLACE_CHARS, "_"),
+							String.valueOf(streamId).replaceAll(REPLACE_CHARS, "_"));
+					iterator.remove();
+				}
+			}
+		}
 	}
 
 	private static void removeEmptyPlayListItems(List<PlayListItem> playListItemList)
@@ -495,6 +519,8 @@ public abstract class RestServiceBase {
 	protected Result updateStreamSource(String streamId, BroadcastUpdate updatedBroadcast, Broadcast broadcastInDB) {
 		logger.debug("Updating stream source for stream {}", updatedBroadcast.getStreamId());
 
+		removeInvalidEndpoints(updatedBroadcast.getEndPointList(), streamId);
+
 		boolean isPlayList = AntMediaApplicationAdapter.PLAY_LIST.equals(broadcastInDB.getType());
 
 		if (StringUtils.isNotBlank(updatedBroadcast.getStreamUrl()) && !checkStreamUrl(updatedBroadcast.getStreamUrl()) && !isPlayList) {
@@ -503,9 +529,10 @@ public abstract class RestServiceBase {
 
 		boolean isStreamingActive = isStreaming(broadcastInDB);
 
-		//Stop if it's streaming and type is not playlist
+		//Stop if it's streaming and type is not playlist. Also a source let go between two attempts, which runs
+		//nowhere: the stop writes that it is not wanted, else the leader starts it again with the old url
 		if (isStreamingActive && !isPlayList) {
-			checkStopStreaming(broadcastInDB);
+			getApplication().stopStreaming(broadcastInDB, false, null);
 			waitStopStreaming(broadcastInDB);
 		}
 
@@ -566,24 +593,6 @@ public abstract class RestServiceBase {
 		return new Result(result);
 	}
 
-
-	public boolean checkStopStreaming(Broadcast broadcast)
-	{
-		// If broadcast status is broadcasting, this will force stop the streaming.
-
-		if(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING.equals(broadcast.getStatus()))
-		{
-			return getApplication().stopStreaming(broadcast, false, null).isSuccess();
-		}
-		else if(getApplication().getStreamFetcherManager().isStreamRunning(broadcast)) {
-			return getApplication().stopStreaming(broadcast, false, null).isSuccess();
-		}
-		else
-		{
-			// If broadcast status is stopped, this will return true.
-			return true;
-		}
-	}
 
 	public boolean waitStopStreaming(Broadcast broadcast) {
 
@@ -1383,6 +1392,11 @@ public abstract class RestServiceBase {
 					String rtspURLWithAuth = getRTSPURLWithAuth(result.getMessage(), broadcast.getUsername(), broadcast.getPassword());
 					logger.info("rtsp url with auth: {}", rtspURLWithAuth);
 					broadcast.setStreamUrl(rtspURLWithAuth);
+
+					//the node that takes the source starts the url the row has, not the one this call read
+					BroadcastUpdate streamUrl = new BroadcastUpdate();
+					streamUrl.setStreamUrl(rtspURLWithAuth);
+					getDataStore().updateBroadcastFields(id, streamUrl);
 
 					result = getApplication().startStreaming(broadcast);
 				}

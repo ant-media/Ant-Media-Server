@@ -1,13 +1,18 @@
 package io.antmedia.test.console;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.junit.jupiter.api.Test;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -21,14 +26,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockServletConfig;
 import org.springframework.web.context.ConfigurableWebApplicationContext;
 
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
+import com.sun.net.httpserver.HttpServer;
 
 import io.antmedia.console.datastore.AbstractConsoleDataStore;
 import io.antmedia.console.rest.AuthenticationFilter;
 import io.antmedia.console.rest.CommonRestService;
+import io.antmedia.console.servlet.ProxyServlet;
 import io.antmedia.datastore.db.types.User;
 import io.antmedia.datastore.db.types.UserType;
 import io.antmedia.settings.ServerSettings;
@@ -48,8 +57,9 @@ public class AuthenticationFilterTest {
 		FilterChain chain = Mockito.mock(FilterChain.class);
 		
 		Mockito.when(request.getSession()).thenReturn(Mockito.mock(HttpSession.class));
+		Mockito.when(request.getMethod()).thenReturn(HttpMethod.GET);
 
-		
+
 		try {
 			Mockito.when(request.getServletPath()).thenReturn("/rest/v2/authentication-status");
 			filter.doFilter(request, response, chain);
@@ -782,6 +792,161 @@ public class AuthenticationFilterTest {
 
 	}
 
+	private static MockHttpServletRequest dispatchedRequest(String method, String rawUri, String servletPath, String pathInfo) {
+		MockHttpServletRequest request = new MockHttpServletRequest(method, rawUri);
+		request.setServletPath(servletPath);
+		request.setPathInfo(pathInfo);
+		return request;
+	}
 
+	private static AuthenticationFilter securityTestFilter(ServerSettings serverSettings, AbstractConsoleDataStore store) {
+		AuthenticationFilter filter = Mockito.spy(new AuthenticationFilter());
+		Mockito.doReturn(serverSettings).when(filter).getServerSettings();
+		Mockito.doReturn(store).when(filter).getAbstractConsoleDataStore();
+		return filter;
+	}
+
+	private static AbstractConsoleDataStore loginAsReadOnlySystemUser(MockHttpServletRequest request) {
+		String email = "readonly@antmedia.io";
+		MockHttpSession session = new MockHttpSession();
+		session.setAttribute(CommonRestService.IS_AUTHENTICATED, true);
+		session.setAttribute(CommonRestService.USER_EMAIL, email);
+		session.setAttribute(CommonRestService.USER_PASSWORD, "password");
+		request.setSession(session);
+
+		AbstractConsoleDataStore store = Mockito.mock(AbstractConsoleDataStore.class);
+		Mockito.when(store.getUser(email)).thenReturn(new User(email, "password", UserType.READ_ONLY, null,
+				Map.of("system", UserType.READ_ONLY.toString())));
+		return store;
+	}
+
+	@Test
+	public void testDotDotUnderUsersPathDoesNotReachProxyWithoutLogin() throws Exception {
+		AuthenticationFilter filter = securityTestFilter(new ServerSettings(), null);
+
+		for (String method : new String[] {"GET", "POST"}) {
+			MockHttpServletRequest request = dispatchedRequest(method, "/rest/v2/users/x/../../request/blocked", "/rest/v2/request", "/blocked");
+			MockHttpServletResponse response = new MockHttpServletResponse();
+			MockFilterChain chain = new MockFilterChain();
+
+			filter.doFilter(request, response, chain);
+
+			assertThat(chain.getRequest()).as(method).isNull();
+			assertThat(response.getStatus()).as(method).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+			assertThat(request.getAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE)).as(method).isNull();
+		}
+	}
+
+	@Test
+	public void testBlockedStatusIsPublicOnlyForSingleSegmentGet() throws Exception {
+		AuthenticationFilter filter = securityTestFilter(new ServerSettings(), null);
+
+		MockHttpServletRequest get = dispatchedRequest("GET", "/rest/v2/users/admin@antmedia.io/blocked", "/rest", "/v2/users/admin@antmedia.io/blocked");
+		MockFilterChain getChain = new MockFilterChain();
+		filter.doFilter(get, new MockHttpServletResponse(), getChain);
+		assertThat(getChain.getRequest()).isSameAs(get);
+		assertThat(get.getAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE)).isNull();
+
+		MockHttpServletRequest post = dispatchedRequest("POST", "/rest/v2/users/admin@antmedia.io/blocked", "/rest", "/v2/users/admin@antmedia.io/blocked");
+		MockHttpServletResponse postResponse = new MockHttpServletResponse();
+		MockFilterChain postChain = new MockFilterChain();
+		filter.doFilter(post, postResponse, postChain);
+		assertThat(postChain.getRequest()).isNull();
+		assertThat(postResponse.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+
+		MockHttpServletRequest nested = dispatchedRequest("GET", "/rest/v2/users/a/b/blocked", "/rest", "/v2/users/a/b/blocked");
+		MockHttpServletResponse nestedResponse = new MockHttpServletResponse();
+		MockFilterChain nestedChain = new MockFilterChain();
+		filter.doFilter(nested, nestedResponse, nestedChain);
+		assertThat(nestedChain.getRequest()).isNull();
+		assertThat(nestedResponse.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+	}
+
+	@Test
+	public void testDotDotUnderSupportPathDoesNotLetReadOnlyUserWriteThroughProxy() throws Exception {
+		MockHttpServletRequest request = dispatchedRequest("POST", "/rest/v2/support/request/../../request", "/rest/v2/request", null);
+		request.addParameter(AuthenticationFilter.DISPATCH_PATH_URL, "LiveApp/rest/v2/broadcasts/create");
+		AuthenticationFilter filter = securityTestFilter(new ServerSettings(), loginAsReadOnlySystemUser(request));
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, response, chain);
+
+		assertThat(chain.getRequest()).isNull();
+		assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+		assertThat(response.getErrorMessage()).isEqualTo(AuthenticationFilter.FORBIDDEN_ERROR);
+	}
+
+	@Test
+	public void testLoggedInRequestIsMarkedForProxy() throws Exception {
+		MockHttpServletRequest request = dispatchedRequest("GET", "/rest/v2/request", "/rest/v2/request", null);
+		request.addParameter(AuthenticationFilter.DISPATCH_PATH_URL, "LiveApp/rest/v2/broadcasts/list/0/10");
+		AuthenticationFilter filter = securityTestFilter(new ServerSettings(), loginAsReadOnlySystemUser(request));
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+		assertThat(chain.getRequest()).isSameAs(request);
+		assertThat(request.getAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE)).isEqualTo(Boolean.TRUE);
+	}
+
+	@Test
+	public void testValidServerJwtIsMarkedForProxy() throws Exception {
+		ServerSettings serverSettings = new ServerSettings();
+		serverSettings.setJwtServerControlEnabled(true);
+		serverSettings.setJwtServerSecretKey("testtesttesttesttesttesttesttest");
+		AuthenticationFilter filter = securityTestFilter(serverSettings, null);
+		MockHttpServletRequest request = dispatchedRequest("GET", "/rest/v2/request", "/rest/v2/request", null);
+		request.addHeader(AuthenticationFilter.PROXY_AUTHORIZATION_HEADER_JWT_TOKEN,
+				JWT.create().sign(Algorithm.HMAC256(serverSettings.getJwtServerSecretKey())));
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+		assertThat(chain.getRequest()).isSameAs(request);
+		assertThat(request.getAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE)).isEqualTo(Boolean.TRUE);
+	}
+
+	@Test
+	public void testProxyForwardsOnlyRequestsAuthenticatedByFilter() throws Exception {
+		AtomicReference<String> forwardedUri = new AtomicReference<>();
+		HttpServer app = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		app.createContext("/", exchange -> {
+			forwardedUri.set(exchange.getRequestURI().toString());
+			byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+			exchange.sendResponseHeaders(200, body.length);
+			exchange.getResponseBody().write(body);
+			exchange.close();
+		});
+		app.start();
+
+		ProxyServlet proxy = new ProxyServlet();
+		try {
+			MockServletConfig config = new MockServletConfig();
+			config.addInitParameter("targetUri", "http://127.0.0.1:" + app.getAddress().getPort() + "/{_path}");
+			config.addInitParameter("forwardip", "false");
+			proxy.init(config);
+
+			MockHttpServletRequest unmarked = dispatchedRequest("GET", "/rest/v2/request", "/rest/v2/request", null);
+			unmarked.setQueryString("_path=LiveApp/rest/v2/broadcasts/list/0/10");
+			MockHttpServletResponse unmarkedResponse = new MockHttpServletResponse();
+			proxy.service(unmarked, unmarkedResponse);
+			assertThat(unmarkedResponse.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+			assertThat(forwardedUri.get()).isNull();
+
+			MockHttpServletRequest marked = dispatchedRequest("GET", "/rest/v2/request", "/rest/v2/request", null);
+			marked.setQueryString("_path=LiveApp/rest/v2/broadcasts/list/0/10");
+			marked.setAttribute(AuthenticationFilter.PANEL_AUTHENTICATED_ATTRIBUTE, Boolean.TRUE);
+			MockHttpServletResponse markedResponse = new MockHttpServletResponse();
+			proxy.service(marked, markedResponse);
+			assertThat(markedResponse.getStatus()).isEqualTo(200);
+			assertThat(markedResponse.getContentAsString()).isEqualTo("ok");
+			assertThat(forwardedUri.get()).isEqualTo("/LiveApp/rest/v2/broadcasts/list/0/10");
+		}
+		finally {
+			proxy.destroy();
+			app.stop(0);
+		}
+	}
 
 }
