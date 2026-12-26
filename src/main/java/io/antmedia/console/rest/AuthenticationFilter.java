@@ -245,7 +245,8 @@ public class AuthenticationFilter extends AbstractFilter {
 		return user.getUserType() == null ? UserType.READ_ONLY : user.getUserType();
 	}
 
-	private String getProxyPath(HttpServletRequest request) {
+	/** Returns the proxy target used for authorization and JWT signing without reading form parameters. */
+	public static String getProxyPath(HttpServletRequest request) {
 		try {
 			List<String> targets = UrlQueryUtils.getDecodedParamValues(request.getQueryString(), DISPATCH_PATH_URL);
 			if (targets.size() != 1 || targets.get(0) == null) {
