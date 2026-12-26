@@ -58,8 +58,8 @@ public class ProxyServlet extends URITemplateProxyServlet {
 	}
 
 	public AppSettings getAppSettings(HttpServletRequest req) {
-		//_path is like live/rest/v2/broadcasts/list/0/10
-		String appName = StringUtils.substringBefore(StringUtils.stripStart(req.getParameter(AuthenticationFilter.DISPATCH_PATH_URL), "/"), "/");
+		String targetPath = AuthenticationFilter.getProxyPath(req);
+		String appName = StringUtils.substringBefore(StringUtils.stripStart(targetPath, "/"), "/");
 		WebApplicationContext ctxt = (WebApplicationContext) req.getServletContext().getAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE);
 		if (StringUtils.isBlank(appName) || ctxt == null) {
 			return null;

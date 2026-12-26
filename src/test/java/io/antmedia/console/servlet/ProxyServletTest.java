@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 import org.apache.http.HttpRequest;
 import org.apache.http.message.BasicHttpRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,7 +53,7 @@ class ProxyServletTest extends UnitTestBase<ProxyServlet> {
 
 		request = new MockHttpServletRequest();
 		request.getServletContext().setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, rootContext);
-		request.setParameter(AuthenticationFilter.DISPATCH_PATH_URL, "live/rest/v2/broadcasts/list/0/10");
+		setTargetPath("live/rest/v2/broadcasts/list/0/10");
 		request.addHeader(JWTFilter.JWT_TOKEN_AUTHORIZATION_HEADER, BROWSER_TOKEN);
 
 		proxyRequest = new BasicHttpRequest("GET", "/live/rest/v2/broadcasts/list/0/10");
@@ -59,6 +62,10 @@ class ProxyServletTest extends UnitTestBase<ProxyServlet> {
 	private String forwardedAuthorization() {
 		classUnderTest.copyRequestHeaders(request, proxyRequest);
 		return proxyRequest.getFirstHeader(JWTFilter.JWT_TOKEN_AUTHORIZATION_HEADER).getValue();
+	}
+
+	private void setTargetPath(String path) {
+		request.setQueryString(AuthenticationFilter.DISPATCH_PATH_URL + "=" + URLEncoder.encode(path, StandardCharsets.UTF_8));
 	}
 
 	@Test
@@ -72,7 +79,7 @@ class ProxyServletTest extends UnitTestBase<ProxyServlet> {
 
 	@Test
 	void shouldResolveAppNameWithLeadingSlash() {
-		request.setParameter(AuthenticationFilter.DISPATCH_PATH_URL, "/live/rest/v2/broadcasts/count");
+		setTargetPath("/live/rest/v2/broadcasts/count");
 
 		assertThat(JWTFilter.isJWTTokenValid(SECRET, forwardedAuthorization())).isTrue();
 	}
@@ -100,19 +107,26 @@ class ProxyServletTest extends UnitTestBase<ProxyServlet> {
 
 	@Test
 	void shouldNotTouchHeaderWhenAppNotFound() {
-		request.setParameter(AuthenticationFilter.DISPATCH_PATH_URL, "unknown/rest/v2/broadcasts/count");
+		setTargetPath("unknown/rest/v2/broadcasts/count");
 
 		assertThat(forwardedAuthorization()).isEqualTo(BROWSER_TOKEN);
 	}
 
 	@Test
 	void shouldNotTouchHeaderWithoutPathOrRootContext() {
-		request.removeParameter(AuthenticationFilter.DISPATCH_PATH_URL);
+		request.setQueryString(null);
 		assertThat(forwardedAuthorization()).isEqualTo(BROWSER_TOKEN);
 
-		request.setParameter(AuthenticationFilter.DISPATCH_PATH_URL, "live/rest/v2/broadcasts/count");
+		setTargetPath("live/rest/v2/broadcasts/count");
 		request.getServletContext().removeAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE);
 		proxyRequest = new BasicHttpRequest("GET", "/live/rest/v2/broadcasts/count");
 		assertThat(forwardedAuthorization()).isEqualTo(BROWSER_TOKEN);
+	}
+
+	@Test
+	void shouldIgnoreFormParameterWhenChoosingJwtSecret() {
+		request.setParameter(AuthenticationFilter.DISPATCH_PATH_URL, "unknown/rest/v2/settings");
+
+		assertThat(JWTFilter.isJWTTokenValid(SECRET, forwardedAuthorization())).isTrue();
 	}
 }
