@@ -799,7 +799,7 @@ public abstract class DataStore {
 	public abstract boolean updateBroadcastFields(String streamId, BroadcastUpdate broadcast);
 
 	/**
-	 * Add or subtract the HLS viewer count from current value
+	 * Add or subtract the HLS viewer count from current value, only if the broadcast is streaming
 	 * @param streamId
 	 * @param diffCount
 	 */
@@ -813,7 +813,7 @@ public abstract class DataStore {
 	protected abstract boolean updateHLSViewerCountLocal(String streamId, int diffCount);
 
 	/**
-	 * Add or subtract the DASH viewer count from current value
+	 * Add or subtract the DASH viewer count from current value, only if the broadcast is streaming
 	 * @param streamId
 	 * @param diffCount
 	 */

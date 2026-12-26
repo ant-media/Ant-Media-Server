@@ -170,6 +170,8 @@ public class DBStoresUnitTest {
 		testUpdateRole(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -274,6 +276,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -370,6 +374,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -456,6 +462,8 @@ public class DBStoresUnitTest {
 		testGetActiveBroadcastCount(dataStore);
 		testUpdateHLSViewerCount(dataStore);
 		testUpdateDashViewerCount(dataStore);
+		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
+		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -681,11 +689,12 @@ public class DBStoresUnitTest {
 
 		System.out.println("Stream count to be added: " + streamCount);
 
-		String streamId = null;
+		List<String> streamIds = new ArrayList<>();
 		for (int i = 0; i < streamCount; i++) {
 			Broadcast broadcast = new Broadcast(null, null);
 			broadcast.setOriginAdress(ServerSettings.getLocalHostAddress());
-			streamId = dataStore.save(broadcast);
+			String streamId = dataStore.save(broadcast);
+			streamIds.add(streamId);
 			logger.info("Saved streamId:{}", streamId);
 		}
 
@@ -700,32 +709,21 @@ public class DBStoresUnitTest {
 			numberOfStatusChangeStreams = streamCount;
 		}
 
-		int pageSize = 10;
-		numberOfStatusChangeStreams = (numberOfStatusChangeStreams / pageSize) * pageSize; //normalize
-		long pageCount = numberOfStatusChangeStreams / pageSize;
 		int numberOfCall = 0;
-		System.out.println("Number of status change stream count: " + numberOfStatusChangeStreams + 
-				" page Count: " + pageCount);
-		for (int i = 0; i < pageCount; i++) {
-
-			List<Broadcast> broadcastList = dataStore.getBroadcastList(i * pageSize, pageSize, null, null, null, null);
-			for (Broadcast broadcast : broadcastList) {
-				numberOfCall++;
-				logger.info("Updating streamId:{}", broadcast.getStreamId());  //log stream and check it if all of them different when this test fails
-				BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
-				broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
-				broadcastUpdate.setUpdateTime(System.currentTimeMillis());
-;				assertTrue(dataStore.updateBroadcastFields(broadcast.getStreamId(), broadcastUpdate));
-			}
-
+		System.out.println("Number of status change stream count: " + numberOfStatusChangeStreams);
+		//update by saved id: paging an unsorted list while updating can repeat or skip entries
+		for (String id : streamIds.subList(0, (int) numberOfStatusChangeStreams)) {
+			numberOfCall++;
+			BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+			broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+			broadcastUpdate.setUpdateTime(System.currentTimeMillis());
+			assertTrue(dataStore.updateBroadcastFields(id, broadcastUpdate));
 		}
 
 		assertTrue(numberOfCall > 0);
 		assertEquals(numberOfCall, numberOfStatusChangeStreams);
 		//check that active broadcast exactly the same as changed above
 
-		//////this test is sometimes failing below, I think streamId may not be unique so I logged above to confirm it - mekya
-		//yes the streamId is not unique, we need to improve  - mekya Aug 11, 2024
 		assertEquals(numberOfStatusChangeStreams, dataStore.getActiveBroadcastCount());
 
 		assertEquals(numberOfStatusChangeStreams, dataStore.getLocalLiveBroadcastCount(ServerSettings.getLocalHostAddress()));
@@ -734,17 +732,12 @@ public class DBStoresUnitTest {
 		assertEquals(numberOfStatusChangeStreams, localLiveBroadcasts.size());
 
 		//change all streams to finished
-		streamCount = dataStore.getTotalBroadcastNumber();
-		pageCount = streamCount / pageSize + ((streamCount % pageSize) > 0 ? 1 : 0);
-		for (int i = 0; i < pageCount; i++) {
-
-			List<Broadcast> broadcastList = dataStore.getBroadcastList(i * pageSize, pageSize, null, null, null, null);
-			for (Broadcast broadcast : broadcastList) {
-				assertTrue(dataStore.updateStatus(broadcast.getStreamId(), AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED));
-				assertEquals(0, broadcast.getWebRTCViewerCount());
-				assertEquals(0, broadcast.getHlsViewerCount());
-				assertEquals(0, broadcast.getRtmpViewerCount());
-			}
+		for (String id : streamIds) {
+			Broadcast broadcast = dataStore.get(id);
+			assertEquals(0, broadcast.getWebRTCViewerCount());
+			assertEquals(0, broadcast.getHlsViewerCount());
+			assertEquals(0, broadcast.getRtmpViewerCount());
+			assertTrue(dataStore.updateStatus(id, AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED));
 		}
 
 		//check that no active broadcast
@@ -1333,11 +1326,13 @@ public class DBStoresUnitTest {
 		//create a stream
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
 		Broadcast broadcast2 = new Broadcast();
 		broadcast2.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast2.setUpdateTime(System.currentTimeMillis());
 		broadcast2.setName("test2");
 		String key2 = dataStore.save(broadcast2);
 
@@ -1374,11 +1369,13 @@ public class DBStoresUnitTest {
 		//create a stream
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
 		Broadcast broadcast2 = new Broadcast();
 		broadcast2.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast2.setUpdateTime(System.currentTimeMillis());
 		broadcast2.setName("test2");
 		String key2 = dataStore.save(broadcast2);
 
@@ -1406,6 +1403,68 @@ public class DBStoresUnitTest {
 			assertEquals(totalCountFor2, dataStore.get(key2).getDashViewerCount());
 
 		}
+	}
+
+	private void clearBroadcastCache(DataStore dataStore, String streamId) {
+		if (dataStore instanceof MongoStore mongoStore) {
+			mongoStore.getBroadcastCache().evict(mongoStore.getBroadcastCacheKey(streamId));
+		}
+	}
+
+	public void testCloseBroadcastResetsHlsDashViewerCount(DataStore dataStore) {
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
+		String key = dataStore.save(broadcast);
+
+		assertTrue(dataStore.updateHLSViewerCount(key, 5));
+		assertTrue(dataStore.updateDASHViewerCount(key, 3));
+		assertEquals(5, dataStore.get(key).getHlsViewerCount());
+		assertEquals(3, dataStore.get(key).getDashViewerCount());
+
+		// same update as AntMediaApplicationAdapter.closeBroadcast
+		BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+		broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED);
+		broadcastUpdate.setHlsViewerCount(0);
+		broadcastUpdate.setDashViewerCount(0);
+		broadcastUpdate.setWebRTCViewerCount(0);
+		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
+
+		// read the persisted document, not the Mongo cache
+		clearBroadcastCache(dataStore, key);
+		Broadcast finished = dataStore.get(key);
+		assertEquals(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED, finished.getStatus());
+		assertEquals(0, finished.getHlsViewerCount());
+		assertEquals(0, finished.getDashViewerCount());
+
+		dataStore.delete(key);
+	}
+
+	public void testViewerCountNotUpdatedWhenNotStreaming(DataStore dataStore) {
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED);
+		String key = dataStore.save(broadcast);
+
+		assertFalse(dataStore.updateHLSViewerCount(key, 3));
+		assertFalse(dataStore.updateDASHViewerCount(key, 2));
+
+		clearBroadcastCache(dataStore, key);
+		assertEquals(0, dataStore.get(key).getHlsViewerCount());
+		assertEquals(0, dataStore.get(key).getDashViewerCount());
+
+		BroadcastUpdate broadcastUpdate = new BroadcastUpdate();
+		broadcastUpdate.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcastUpdate.setUpdateTime(System.currentTimeMillis());
+		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
+
+		assertTrue(dataStore.updateHLSViewerCount(key, 3));
+		assertTrue(dataStore.updateDASHViewerCount(key, 2));
+
+		clearBroadcastCache(dataStore, key);
+		assertEquals(3, dataStore.get(key).getHlsViewerCount());
+		assertEquals(2, dataStore.get(key).getDashViewerCount());
+
+		dataStore.delete(key);
 	}
 
 	public void testWebRTCViewerCount(DataStore dataStore) {

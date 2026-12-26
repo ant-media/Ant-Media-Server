@@ -137,28 +137,33 @@ public class ViewerStats {
 	}
 
 	public void resetViewerMap(String streamID, String type) {
-		
-		Iterator<Entry<String, Long>> viewerIterator;
-		Map<String, Long> viewerMapEntry = streamsViewerMap.get(streamID);
-		if(viewerMapEntry != null) {
-			// remove all the subscribers associated with the sessions in the stream 
-			viewerIterator = viewerMapEntry.entrySet().iterator();
-			while (viewerIterator.hasNext()) {
-				Entry<String, Long> viewer = viewerIterator.next();
-				
-				String sessionId = viewer.getKey();
-				if(sessionId2subscriberId.containsKey(sessionId)) {
-					sessionId2subscriberId.remove(sessionId);					
+		//serialized with registerNewViewer and migrateViewerEntry
+		runOnStatsContext(h -> {
+			//drop pending increments so they are not flushed after the stream is closed
+			increaseCounterMap.remove(streamID);
+
+			Iterator<Entry<String, Long>> viewerIterator;
+			Map<String, Long> viewerMapEntry = streamsViewerMap.get(streamID);
+			if(viewerMapEntry != null) {
+				// remove all the subscribers associated with the sessions in the stream
+				viewerIterator = viewerMapEntry.entrySet().iterator();
+				while (viewerIterator.hasNext()) {
+					Entry<String, Long> viewer = viewerIterator.next();
+
+					String sessionId = viewer.getKey();
+					if(sessionId2subscriberId.containsKey(sessionId)) {
+						sessionId2subscriberId.remove(sessionId);
+					}
 				}
+
+				streamsViewerMap.get(streamID).clear();
+				streamsViewerMap.remove(streamID);
+				logger.info("Reset {} Stream ID: {} removed successfully", type, streamID);
 			}
-			
-			streamsViewerMap.get(streamID).clear();
-			streamsViewerMap.remove(streamID);
-			logger.info("Reset {} Stream ID: {} removed successfully", type, streamID);			
-		}
-		else {
-			logger.info("Reset {} Stream ID: {} remove failed or null", type, streamID);
-		}
+			else {
+				logger.info("Reset {} Stream ID: {} remove failed or null", type, streamID);
+			}
+		});
 	}
 	
 	/**
