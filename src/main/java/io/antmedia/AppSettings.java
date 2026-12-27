@@ -607,6 +607,15 @@ public class AppSettings implements Serializable {
 	@Value( "${streamFetcherMaxRetryAttempts:-1}" )
 	private int streamFetcherMaxRetryAttempts = -1;
 
+	/**
+	 * Whether the cluster leader may move this application's running stream sources to another node to balance the
+	 * nodes. How and how often is set server wide (streamSourceRebalancePeriodMs and the settings next to it in
+	 * red5.properties). Each move interrupts its source for a few seconds.
+	 * Default value is false
+	 */
+	@Value( "${streamFetcherRebalanceEnabled:false}" )
+	private boolean streamFetcherRebalanceEnabled = false;
+
 
 	/**
 	 * HLS Flags for FFmpeg HLS Muxer,
@@ -686,6 +695,12 @@ public class AppSettings implements Serializable {
 	 */
 	@Value( "${stunServerURI:stun:stun1.l.google.com:19302}")
 	private String stunServerURI = "stun:stun1.l.google.com:19302";
+
+	/**
+	 * List of STUN and TURN servers in JSON array format
+	 */
+	@Value("${iceServers:[]}")
+	private String iceServers = "[]";
 
 	/**
 	 * TURN server username for WebRTC ICE candidates.
@@ -1034,6 +1049,14 @@ public class AppSettings implements Serializable {
 	 */
 	@Value("${dataChannelEnabled:true}")
 	private boolean dataChannelEnabled = true;
+
+	/**
+	 * Enable/Disable system-generated data channel messages such as track assignments,
+	 * audio levels, participant role updates and player lifecycle events.
+	 * Application messages sent by publishers, players or the REST API are not affected.
+	 */
+	@Value("${systemDataChannelMessagesEnabled:true}")
+	private boolean systemDataChannelMessagesEnabled = true;
 
 
 	/**
@@ -1863,6 +1886,7 @@ public class AppSettings implements Serializable {
 		restartStreamFetcherPeriod = 0;
 		streamFetcherRetryDelayMs = 3000;
 		streamFetcherMaxRetryAttempts = -1;
+		streamFetcherRebalanceEnabled = false;
 		webRTCFrameRate = 20;
 		hashControlPlayEnabled = false;
 		hashControlPublishEnabled = false;

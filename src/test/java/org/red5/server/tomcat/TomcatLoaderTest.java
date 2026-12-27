@@ -9,11 +9,13 @@ import org.apache.catalina.Host;
 import org.apache.catalina.Loader;
 import org.apache.catalina.Server;
 import org.apache.catalina.core.StandardContext;
+import org.apache.catalina.core.StandardHost;
 import org.apache.tomcat.util.scan.StandardJarScanner;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import io.antmedia.cluster.IClusterNotifier;
+import io.antmedia.security.AcmeChallengeValve;
 import io.antmedia.test.UnitTestBase;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.ApplicationContext;
@@ -203,7 +205,7 @@ public class TomcatLoaderTest extends UnitTestBase<TomcatLoader> {
         when(embeddedTomcat.getEngine()).thenReturn(engine);
         tomcatLoader.setEmbedded(embeddedTomcat);
 
-        Host host = mock(Host.class);
+        StandardHost host = mock(StandardHost.class);
         StandardContext context = mock(StandardContext.class);
         Loader loader = mock(Loader.class);
         ServletContext servletContext = mock(ServletContext.class);
@@ -234,6 +236,8 @@ public class TomcatLoaderTest extends UnitTestBase<TomcatLoader> {
 
         tomcatLoader.start();
 
+        // answers Let's Encrypt on the http port for servers that forward port 80 there
+        verify(host).addValve(any(AcmeChallengeValve.class));
         Awaitility.await().atMost(5, TimeUnit.SECONDS)
                 .untilAsserted(() -> assertNull(RootContextProbe.rootContextDuringRefresh.get()));
         Awaitility.await().atMost(5, TimeUnit.SECONDS)

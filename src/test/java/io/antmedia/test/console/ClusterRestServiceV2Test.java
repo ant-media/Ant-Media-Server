@@ -10,12 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Arrays;
 import java.util.List;
 
+import jakarta.servlet.ServletContext;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.context.WebApplicationContext;
 
 import io.antmedia.AppSettings;
 import io.antmedia.cluster.ClusterNode;
+import io.antmedia.cluster.IClusterNotifier;
 import io.antmedia.cluster.IClusterStore;
 import io.antmedia.console.rest.ClusterRestServiceV2;
 import io.antmedia.rest.BroadcastRestService.SimpleStat;
@@ -76,12 +81,37 @@ public class ClusterRestServiceV2Test {
 	}
 
 	@Test
+	public void testClusterBeanOnlyInClusterMode()
+	{
+		ServletContext servletContext = Mockito.mock(ServletContext.class);
+		WebApplicationContext context = Mockito.mock(WebApplicationContext.class);
+		Mockito.when(servletContext.getAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE)).thenReturn(context);
+		ReflectionTestUtils.setField(restService, "servletContext", servletContext);
+
+		//a standalone server has no cluster bean
+		assertNull(restService.getClusterNotifier());
+		assertNull(restService.getClusterStore());
+		assertNull(restService.getLeader());
+
+		IClusterNotifier clusterNotifier = Mockito.mock(IClusterNotifier.class);
+		Mockito.when(context.containsBean(IClusterNotifier.BEAN_NAME)).thenReturn(true);
+		Mockito.when(context.getBean(IClusterNotifier.BEAN_NAME)).thenReturn(clusterNotifier);
+		ClusterNode leader = new ClusterNode("10.0.0.1", "leader");
+		Mockito.when(clusterNotifier.getLeader()).thenReturn(leader);
+		assertEquals(leader, restService.getLeader());
+	}
+
+	@Test
 	public void testClusterNode()
 	{
 		ClusterNode node = new ClusterNode("192.168.1.1", "node-1");
 		assertEquals("192.168.1.1", node.getIp());
 		assertEquals("node-1", node.getId());
 		assertNull(node.getNote());
+		assertNull(node.getStreams());
+		assertNull(node.getViewers());
+		assertNull(node.getGpu());
+		assertNull(node.getGpuModel());
 
 		node.setId("node-2");
 		node.setIp("10.0.0.5");
@@ -90,6 +120,10 @@ public class ClusterRestServiceV2Test {
 		node.setDbQueryAveargeTimeMs(7);
 		node.setLastUpdateTime(12345L);
 		node.setNote("origin node in eu-west-1");
+		node.setStreams(3);
+		node.setViewers(42);
+		node.setGpu(65);
+		node.setGpuModel("2x NVIDIA T4");
 
 		assertEquals("node-2", node.getId());
 		assertEquals("10.0.0.5", node.getIp());
@@ -98,6 +132,10 @@ public class ClusterRestServiceV2Test {
 		assertEquals(7, node.getDbQueryAveargeTimeMs());
 		assertEquals(12345L, node.getLastUpdateTime());
 		assertEquals("origin node in eu-west-1", node.getNote());
+		assertEquals(3, node.getStreams());
+		assertEquals(42, node.getViewers());
+		assertEquals(65, node.getGpu());
+		assertEquals("2x NVIDIA T4", node.getGpuModel());
 
 		// status is derived from how stale the last heartbeat is
 		node.setLastUpdateTime(System.currentTimeMillis());
