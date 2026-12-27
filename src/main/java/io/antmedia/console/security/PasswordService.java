@@ -7,11 +7,7 @@ import java.security.NoSuchAlgorithmException;
 import org.apache.commons.codec.binary.Hex;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 
-/**
- * Stores the credential supplied by the client using salted Argon2id. The console
- * supplies MD5(password), so new database entries contain Argon2id(MD5(password)).
- * MD5 is only used on the server to verify legacy database entries.
- */
+/** Verifies console and REST credentials against legacy and salted Argon2id records. */
 public class PasswordService {
 
 	private static final String ARGON2_PREFIX = "$argon2";
@@ -26,32 +22,37 @@ public class PasswordService {
 		this.argon2PasswordEncoder = argon2PasswordEncoder;
 	}
 
-	public String hash(String md5HashedPassword) {
-		return argon2PasswordEncoder.encode(md5HashedPassword);
+	// Apply the same server-side MD5 step as legacy writes before wrapping with Argon2id.
+	public String hashSubmittedPassword(String credential) {
+		return hash(getMD5Hash(credential));
 	}
 
-	public PasswordVerificationResult verify(String md5HashedPassword, String storedPassword) {
-		if (md5HashedPassword == null || storedPassword == null) {
+	public String hash(String credential) {
+		return argon2PasswordEncoder.encode(credential);
+	}
+
+	public PasswordVerificationResult verify(String credential, String storedPassword) {
+		if (credential == null || storedPassword == null) {
 			return PasswordVerificationResult.failed();
 		}
 
-		if (isArgon2Hash(storedPassword)) {
-			try {
-				return new PasswordVerificationResult(argon2PasswordEncoder.matches(md5HashedPassword, storedPassword), false);
-			}
-			catch (RuntimeException e) {
-				return PasswordVerificationResult.failed();
-			}
+		// Migration wraps the old database value. Keep the same client formats
+		// on both sides of the upgrade, including double MD5 from older panels.
+		boolean argon2 = isArgon2Hash(storedPassword);
+		String md5 = getMD5Hash(credential);
+		try {
+			boolean verified = matches(credential, storedPassword, argon2) // Dashboard login for a REST-created account (single MD5)
+					|| matches(md5, storedPassword, argon2) // Backward compatibility when creation and login use the same client format
+					|| matches(getMD5Hash(md5), storedPassword, argon2); // Plain REST login for a dashboard-created account (double MD5)
+			return new PasswordVerificationResult(verified, verified && !argon2);
 		}
+		catch (IllegalArgumentException e) {
+			return PasswordVerificationResult.failed();
+		}
+	}
 
-		// Older databases may contain MD5(password) or MD5(MD5(password)).
-		// Retain the double-hash fallback for existing API clients sending plaintext.
-		String md5Password = getMD5Hash(md5HashedPassword);
-		boolean legacyMatch = storedPassword.equals(md5HashedPassword)
-				|| storedPassword.equals(md5Password)
-				|| storedPassword.equals(getMD5Hash(md5Password));
-
-		return new PasswordVerificationResult(legacyMatch, legacyMatch);
+	private boolean matches(String candidate, String storedPassword, boolean argon2) {
+		return argon2 ? argon2PasswordEncoder.matches(candidate, storedPassword) : storedPassword.equals(candidate);
 	}
 
 	public boolean isArgon2Hash(String storedPassword) {

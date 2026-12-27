@@ -143,12 +143,13 @@ class CommonRestServiceTest extends UnitTestBase<CommonRestService> {
 				mock(PasswordService.PasswordVerificationResult.class);
 		AbstractConsoleDataStore dataStore = mock(AbstractConsoleDataStore.class);
 		ArgumentCaptor<String> passwordCaptor = ArgumentCaptor.forClass(String.class);
+		when(user.getPassword()).thenReturn("oldPassword");
 		when(passwordVerificationResult.isNeedsRehash()).thenReturn(true);
 		when(passwordVerificationResult.isVerified()).thenReturn(true);
 		classUnderTest = new CommonRestService();
 		classUnderTest.dataStore = dataStore;
 
-		classUnderTest.upgradePasswordIfNeeded(user, "oldPassword", passwordVerificationResult);
+		classUnderTest.upgradePasswordIfNeeded(user, passwordVerificationResult);
 
 		verify(user).setPassword(passwordCaptor.capture());
 		verify(dataStore).editUser(user);
@@ -166,7 +167,7 @@ class CommonRestServiceTest extends UnitTestBase<CommonRestService> {
 		classUnderTest = new CommonRestService();
 		classUnderTest.dataStore = dataStore;
 
-		classUnderTest.upgradePasswordIfNeeded(user, "oldPassword", passwordVerificationResult);
+		classUnderTest.upgradePasswordIfNeeded(user, passwordVerificationResult);
 
 		verify(user, never()).setPassword(org.mockito.ArgumentMatchers.anyString());
 		verify(dataStore, never()).editUser(user);

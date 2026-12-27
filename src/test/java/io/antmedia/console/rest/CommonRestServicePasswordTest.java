@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
@@ -29,7 +30,8 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 
 	private static final String EMAIL = "admin@example.com";
 	private final String md5HashedPassword = PasswordService.getMD5Hash("password");
-	private final PasswordService passwordService = new PasswordService(new Argon2PasswordEncoder(8, 16, 1, 16, 1));
+	private final Argon2PasswordEncoder encoder = new Argon2PasswordEncoder(8, 16, 1, 16, 1);
+	private final PasswordService passwordService = new PasswordService(encoder);
 	private AbstractConsoleDataStore dataStore;
 	private MockHttpServletRequest request;
 
@@ -50,15 +52,18 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 	}
 
 	@ParameterizedTest
-	@ValueSource(booleans = {true, false})
-	void shouldCreateAndAuthenticateUserWithClientMd5(boolean initialUser) {
-		User storedUser = user(md5HashedPassword);
+	@CsvSource({"true,true", "true,false", "false,true", "false,false"})
+	void shouldCreateAndAuthenticateAcrossClients(boolean initialUser, boolean console) {
+		String submitted = console ? md5HashedPassword : "password";
+		User storedUser = user(submitted);
 		when(dataStore.addUser(storedUser)).thenReturn(true);
 		when(dataStore.getUser(EMAIL)).thenReturn(storedUser);
 
 		assertThat((initialUser ? classUnderTest.addInitialUser(storedUser) : classUnderTest.addUser(storedUser))
 				.isSuccess()).isTrue();
-		assertStoredCredential(storedUser, md5HashedPassword);
+		assertStoredCredential(storedUser, PasswordService.getMD5Hash(submitted));
+		assertThat(classUnderTest.authenticateUser(user("password")).isSuccess()).isTrue();
+		request.getSession().invalidate();
 		assertThat(classUnderTest.authenticateUser(user(md5HashedPassword)).isSuccess()).isTrue();
 		assertThat(CommonRestService.isAuthenticated(request.getSession())).isTrue();
 		assertThat(request.getSession().getAttribute(CommonRestService.USER_PASSWORD)).isEqualTo("authenticated");
@@ -66,18 +71,38 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 	}
 
 	@ParameterizedTest
-	@ValueSource(booleans = {true, false})
-	void shouldMigrateLegacyPasswordOnLoginAndAcceptNextLogin(boolean doubleMd5) {
-		User storedUser = user(doubleMd5 ? PasswordService.getMD5Hash(md5HashedPassword) : md5HashedPassword);
+	@CsvSource({"true,true", "true,false", "false,true", "false,false"})
+	void shouldMigrateOnceAcrossConsoleAndRestLogins(boolean doubleMd5, boolean consoleFirst) {
+		String legacy = doubleMd5 ? PasswordService.getMD5Hash(md5HashedPassword) : md5HashedPassword;
+		User storedUser = user(legacy);
 		when(dataStore.getUser(EMAIL)).thenReturn(storedUser);
 		when(dataStore.editUser(storedUser)).thenReturn(true);
 
-		assertThat(classUnderTest.authenticateUser(user(md5HashedPassword)).isSuccess()).isTrue();
-		assertStoredCredential(storedUser, md5HashedPassword);
+		String first = consoleFirst ? md5HashedPassword : "password";
+		String second = consoleFirst ? "password" : md5HashedPassword;
+		assertThat(classUnderTest.authenticateUser(user(first)).isSuccess()).isTrue();
+		assertStoredCredential(storedUser, legacy);
 		String migratedHash = storedUser.getPassword();
-		assertThat(classUnderTest.authenticateUser(user(md5HashedPassword)).isSuccess()).isTrue();
+		request.getSession().invalidate();
+		assertThat(classUnderTest.authenticateUser(user(second)).isSuccess()).isTrue();
+		request.getSession().invalidate();
+		assertThat(classUnderTest.authenticateUser(user(first)).isSuccess()).isTrue();
 		assertThat(storedUser.getPassword()).isEqualTo(migratedHash);
 		verify(dataStore, times(1)).editUser(storedUser);
+	}
+
+	@Test
+	void shouldMigrateHexPlaintextWithoutGuessingTheFormat() {
+		String plaintext = "abcdef1234567890abcdef1234567890";
+		String digest = PasswordService.getMD5Hash(plaintext);
+		User legacy = user(digest);
+		when(dataStore.getUser(EMAIL)).thenReturn(legacy);
+		when(dataStore.editUser(legacy)).thenReturn(true);
+		assertThat(classUnderTest.authenticateUser(user(plaintext)).isSuccess()).isTrue();
+		assertStoredCredential(legacy, digest);
+		request.getSession().invalidate();
+		assertThat(classUnderTest.authenticateUser(user(digest)).isSuccess()).isTrue();
+		verify(dataStore, times(1)).editUser(legacy);
 	}
 
 	@Test
@@ -106,9 +131,12 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 		changeRequest.setNewPassword(newMd5HashedPassword);
 
 		assertThat(classUnderTest.changeUserPasswordInternal(EMAIL, changeRequest).isSuccess()).isTrue();
-		assertStoredCredential(storedUser, newMd5HashedPassword);
+		assertStoredCredential(storedUser, PasswordService.getMD5Hash(newMd5HashedPassword));
 		assertThat(passwordService.verify(md5HashedPassword, storedUser.getPassword()).isVerified()).isFalse();
+		assertThat(passwordService.verify("password", storedUser.getPassword()).isVerified()).isFalse();
 		assertThat(classUnderTest.authenticateUser(user(newMd5HashedPassword)).isSuccess()).isTrue();
+		request.getSession().invalidate();
+		assertThat(classUnderTest.authenticateUser(user("new-password")).isSuccess()).isTrue();
 	}
 
 	@Test
@@ -120,7 +148,7 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 		when(dataStore.editUser(editedUser)).thenReturn(true);
 
 		assertThat(classUnderTest.editUser(editedUser).isSuccess()).isTrue();
-		assertStoredCredential(editedUser, md5HashedPassword);
+		assertStoredCredential(editedUser, PasswordService.getMD5Hash(md5HashedPassword));
 		assertThat(editedUser.getNewPassword()).isNull();
 	}
 
@@ -129,10 +157,10 @@ class CommonRestServicePasswordTest extends UnitTestBase<CommonRestService> {
 				Map.of(CommonRestService.SCOPE_SYSTEM, UserType.ADMIN.toString()));
 	}
 
-	private void assertStoredCredential(User user, String md5HashedPassword) {
+	private void assertStoredCredential(User user, String expectedDigest) {
 		assertThat(user.getPassword()).startsWith("$argon2id$");
-		assertThat(passwordService.verify(md5HashedPassword, user.getPassword()).isVerified()).isTrue();
-		assertThat(passwordService.verify("password", user.getPassword()).isVerified()).isFalse();
-		assertThat(passwordService.verify(PasswordService.getMD5Hash(md5HashedPassword), user.getPassword()).isVerified()).isFalse();
+		assertThat(encoder.matches(expectedDigest, user.getPassword())).isTrue();
+		assertThat(passwordService.verify("wrong-password", user.getPassword()).isVerified()).isFalse();
+		assertThat(passwordService.verify(PasswordService.getMD5Hash(expectedDigest), user.getPassword()).isVerified()).isFalse();
 	}
 }

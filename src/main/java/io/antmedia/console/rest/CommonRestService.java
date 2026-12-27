@@ -212,7 +212,7 @@ public class CommonRestService {
 		{
 			if (!getDataStore().doesUsernameExist(user.getEmail()) && user.getPassword() != null && user.getEmail() != null)
 			{
-				user.setPassword(getPasswordService().hash(user.getPassword()));
+				user.setPassword(getPasswordService().hashSubmittedPassword(user.getPassword()));
 				result = getDataStore().addUser(user);
 				logger.info("added user = {} user type = {} -> {}", user.getEmail() ,user.getUserType(), result);
 
@@ -244,7 +244,7 @@ public class CommonRestService {
 	public Result addInitialUser(User user) {
 		boolean result = false;
 		int errorId = -1;
-		user.setPassword(getPasswordService().hash(user.getPassword()));
+		user.setPassword(getPasswordService().hashSubmittedPassword(user.getPassword()));
 		user.setUserType(UserType.ADMIN);
 		user.setScope(SCOPE_SYSTEM);
 		Map<String, String> appNameUserType = new HashMap<>();
@@ -405,7 +405,7 @@ public class CommonRestService {
 			PasswordVerificationResult verificationResult = verifyPassword(userFromDB, user.getPassword());
 			result = verificationResult.isVerified();
 			if (result) {
-				upgradePasswordIfNeeded(userFromDB, user.getPassword(), verificationResult);
+				upgradePasswordIfNeeded(userFromDB, verificationResult);
 			}
 
 			if (result) 
@@ -495,7 +495,7 @@ public class CommonRestService {
 				if(user.getNewPassword() != null && !user.getNewPassword().isEmpty()) 
 				{
 					logger.info("Changing password of user: {}",  user.getEmail());
-					user.setPassword(getPasswordService().hash(user.getNewPassword()));
+					user.setPassword(getPasswordService().hashSubmittedPassword(user.getNewPassword()));
 					user.setNewPassword(null);
 				}
 				else {
@@ -563,7 +563,7 @@ public class CommonRestService {
 			User userFromDB = getDataStore().getUser(userMail);
 			result = verifyPassword(userFromDB, user.getPassword()).isVerified();
 			if (result) {
-				userFromDB.setPassword(getPasswordService().hash(user.getNewPassword()));
+				userFromDB.setPassword(getPasswordService().hashSubmittedPassword(user.getNewPassword()));
 				userFromDB.setNewPassword(null);
 				result = getDataStore().editUser(userFromDB);
 
@@ -1171,9 +1171,10 @@ public class CommonRestService {
 		return getPasswordService().verify(md5HashedPassword, user.getPassword());
 	}
 
-	protected void upgradePasswordIfNeeded(User user, String md5HashedPassword, PasswordVerificationResult verificationResult) {
+	protected void upgradePasswordIfNeeded(User user, PasswordVerificationResult verificationResult) {
 		if (verificationResult.isVerified() && verificationResult.isNeedsRehash()) {
-			user.setPassword(getPasswordService().hash(md5HashedPassword));
+			// Preserve the verified legacy value regardless of which client logged in first.
+			user.setPassword(getPasswordService().hash(user.getPassword()));
 			getDataStore().editUser(user);
 		}
 	}

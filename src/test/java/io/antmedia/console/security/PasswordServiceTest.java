@@ -24,9 +24,19 @@ class PasswordServiceTest extends UnitTestBase<PasswordService> {
 		assertThat(hashedPassword).startsWith("$argon2id$");
 		assertThat(passwordService.hash(md5HashedPassword)).isNotEqualTo(hashedPassword);
 		assertVerification(passwordService.verify(md5HashedPassword, hashedPassword), true, false);
-		assertVerification(passwordService.verify("password", hashedPassword), false, false);
+		assertVerification(passwordService.verify("password", hashedPassword), true, false);
 		assertVerification(passwordService.verify(PasswordService.getMD5Hash(md5HashedPassword), hashedPassword), false, false);
 		assertVerification(passwordService.verify(PasswordService.getMD5Hash("wrong-password"), hashedPassword), false, false);
+	}
+
+	@Test
+	void shouldVerifyPlainRestInputEvenWhenItLooksLikeADigest() {
+		String plaintext = "abcdef1234567890abcdef1234567890";
+		String digest = PasswordService.getMD5Hash(plaintext);
+		String stored = passwordService.hash(digest);
+		assertVerification(passwordService.verify(digest, stored), true, false);
+		assertVerification(passwordService.verify(plaintext, stored), true, false);
+		assertVerification(passwordService.verify("wrong-password", stored), false, false);
 	}
 
 	@Test
