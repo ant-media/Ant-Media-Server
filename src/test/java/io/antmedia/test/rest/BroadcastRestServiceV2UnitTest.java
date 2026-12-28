@@ -383,7 +383,7 @@ public class BroadcastRestServiceV2UnitTest {
 		broadcast.setUpdateTime(System.currentTimeMillis());
 		String streamId = dataStore.save(broadcast);
 
-		dataStore.updateHLSViewerCount(streamId, 30);
+		dataStore.updateHLSViewerCount(streamId, 30, broadcast.getStartTime());
 		BroadcastStatistics broadcastStatistics = restServiceReal.getBroadcastStatistics(streamId);
 		assertNotNull(broadcastStatistics);
 		assertEquals(30, broadcastStatistics.totalHLSWatchersCount);

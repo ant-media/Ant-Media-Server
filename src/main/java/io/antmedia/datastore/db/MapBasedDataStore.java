@@ -616,7 +616,7 @@ public abstract class MapBasedDataStore extends DataStore
 	}
 
 	@Override
-	protected synchronized boolean updateHLSViewerCountLocal(String streamId, int diffCount) {
+	protected synchronized boolean updateHLSViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 
 		boolean result = false;
@@ -624,7 +624,7 @@ public abstract class MapBasedDataStore extends DataStore
 
 			if (streamId != null) {
 				Broadcast broadcast = get(streamId);
-				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
+				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus()) && broadcast.getStartTime() == broadcastStartTime) {
 					int hlsViewerCount = broadcast.getHlsViewerCount();
 					hlsViewerCount += diffCount;
 					broadcast.setHlsViewerCount(hlsViewerCount);
@@ -637,13 +637,13 @@ public abstract class MapBasedDataStore extends DataStore
 		
 		long elapsedNanos = System.nanoTime() - startTime;
 		addQueryTime(elapsedNanos);
-		showWarningIfElapsedTimeIsMoreThanThreshold(elapsedNanos, "updateHLSViewerCountLocal(String streamId, int diffCount)");
+		showWarningIfElapsedTimeIsMoreThanThreshold(elapsedNanos, "updateHLSViewerCountLocal(String streamId, int diffCount, long broadcastStartTime)");
 		
 		return result;
 	}
 
 	@Override
-	protected synchronized boolean updateDASHViewerCountLocal(String streamId, int diffCount) {
+	protected synchronized boolean updateDASHViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 
 		boolean result = false;
@@ -651,7 +651,7 @@ public abstract class MapBasedDataStore extends DataStore
 
 			if (streamId != null) {
 				Broadcast broadcast = get(streamId);
-				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus())) {
+				if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus()) && broadcast.getStartTime() == broadcastStartTime) {
 
 					int dashViewerCount = broadcast.getDashViewerCount();
 					dashViewerCount += diffCount;
@@ -663,7 +663,7 @@ public abstract class MapBasedDataStore extends DataStore
 		}
 		long elapsedNanos = System.nanoTime() - startTime;
 		addQueryTime(elapsedNanos);
-		showWarningIfElapsedTimeIsMoreThanThreshold(elapsedNanos, "updateDASHViewerCountLocal(String streamId, int diffCount)");
+		showWarningIfElapsedTimeIsMoreThanThreshold(elapsedNanos, "updateDASHViewerCountLocal(String streamId, int diffCount, long broadcastStartTime)");
 		return result;
 	}
 

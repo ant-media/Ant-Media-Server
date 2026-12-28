@@ -2,6 +2,7 @@ package io.antmedia.test.statistic;
 
 
 import org.junit.jupiter.api.Tag;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.awaitility.Awaitility;
 import org.springframework.context.ApplicationContext;
@@ -36,6 +39,7 @@ import io.antmedia.muxer.IAntMediaStreamHandler;
 import io.antmedia.settings.ServerSettings;
 import io.antmedia.statistic.HlsViewerStats;
 import io.antmedia.statistic.ViewerStats;
+import io.vertx.core.Context;
 import io.vertx.core.Vertx;
 
 
@@ -250,6 +254,107 @@ public class HlsViewerStatsTest {
 		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
 		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
 				() -> viewerStats.getIncreaseCounterMap(streamId) == 0);
+	}
+
+	@Test
+	public void testLateViewerAfterCloseNotCountedInNextSession() {
+		HlsViewerStats viewerStats = new HlsViewerStats();
+		viewerStats.setVertx(vertx);
+		DataStore dataStore = new InMemoryDataStore("datastore");
+		dataStore.setAppSettings(new AppSettings());
+		viewerStats.setDataStore(dataStore);
+
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setStartTime(System.currentTimeMillis());
+		broadcast.setUpdateTime(System.currentTimeMillis());
+		String streamId = dataStore.save(broadcast);
+
+		viewerStats.registerNewViewer(streamId, "viewerA", null);
+		//the viewer entry is written after the pending counter, so waiting on it covers both
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertEquals(1, dataStore.get(streamId).getHlsViewerCount());
+
+		//the stream closes
+		writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED, null);
+		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getViewerCount(streamId) == 0 && viewerStats.getIncreaseCounterMap(streamId) == 0);
+
+		//the old player fetches the leftover playlist after the close
+		viewerStats.registerNewViewer(streamId, "viewerA", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
+
+		//the stream restarts strictly after the late request
+		long lateRequestTime = System.currentTimeMillis();
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> System.currentTimeMillis() > lateRequestTime);
+		writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING, System.currentTimeMillis());
+
+		//the late viewer belongs to the closed session
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertEquals(0, dataStore.get(streamId).getHlsViewerCount());
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertEquals(0, dataStore.get(streamId).getHlsViewerCount());
+
+		//a viewer of the new session is counted
+		viewerStats.registerNewViewer(streamId, "viewerB", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertEquals(1, dataStore.get(streamId).getHlsViewerCount());
+		assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
+	}
+
+	@Test
+	public void testStaleFlushRejectedAfterRestart() {
+		HlsViewerStats viewerStats = new HlsViewerStats();
+		viewerStats.setVertx(vertx);
+		DataStore dataStore = Mockito.spy(new InMemoryDataStore("datastore"));
+		dataStore.setAppSettings(new AppSettings());
+		viewerStats.setDataStore(dataStore);
+
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setStartTime(System.currentTimeMillis() - 5000);
+		broadcast.setUpdateTime(System.currentTimeMillis());
+		String streamId = dataStore.save(broadcast);
+
+		viewerStats.registerNewViewer(streamId, "v1", null);
+		viewerStats.registerNewViewer(streamId, "v2", null);
+		viewerStats.registerNewViewer(streamId, "v3", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 3);
+		assertEquals(3, viewerStats.getIncreaseCounterMap(streamId));
+
+		//the stream closes and restarts while the first count write is in flight
+		AtomicBoolean restarted = new AtomicBoolean();
+		doAnswer(invocation -> {
+			if (restarted.compareAndSet(false, true)) {
+				writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED, null);
+				writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING, System.currentTimeMillis());
+			}
+			return invocation.callRealMethod();
+		}).when(dataStore).updateHLSViewerCount(anyString(), anyInt(), anyLong());
+
+		//the count of the old session must not land on the new one
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertTrue(restarted.get());
+		assertEquals(0, dataStore.get(streamId).getHlsViewerCount());
+		assertTrue(viewerStats.getIncreaseCounterMap(streamId) >= 0);
+
+		//the reset of the close runs after the update
+		viewerStats.resetViewerMap(streamId, ViewerStats.HLS_TYPE);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 0);
+		assertTrue(viewerStats.getIncreaseCounterMap(streamId) >= 0);
+
+		//a viewer of the new session is counted
+		viewerStats.registerNewViewer(streamId, "newViewer", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
+		viewerStats.updateViewerCountProcess(ViewerStats.HLS_TYPE);
+		assertEquals(1, dataStore.get(streamId).getHlsViewerCount());
+		assertEquals(0, viewerStats.getIncreaseCounterMap(streamId));
 	}
 
 	@Test
@@ -566,10 +671,56 @@ public class HlsViewerStatsTest {
 		
 	}
 
+	@Test
+	public void testPeriodicUpdateRunsOnStatsContext() {
+		ApplicationContext context = mock(ApplicationContext.class);
+		when(context.getBean(IAntMediaStreamHandler.VERTX_BEAN_NAME)).thenReturn(vertx);
+		when(context.getBean(AppSettings.BEAN_NAME)).thenReturn(new AppSettings());
+		when(context.getBean(ServerSettings.BEAN_NAME)).thenReturn(new ServerSettings());
+		AntMediaApplicationAdapter adapter = mock(AntMediaApplicationAdapter.class);
+		when(context.getBean(AntMediaApplicationAdapter.BEAN_NAME)).thenReturn(adapter);
+		when(adapter.getScope()).thenReturn(mock(IScope.class));
+
+		DataStore dataStore = Mockito.spy(new InMemoryDataStore("datastore"));
+		dataStore.setAppSettings(new AppSettings());
+		HlsViewerStats viewerStats = new HlsViewerStats();
+		viewerStats.setDataStore(dataStore);
+		viewerStats.setApplicationContext(context);
+
+		String streamId = dataStore.save(new Broadcast());
+		AtomicReference<Context> registerContext = new AtomicReference<>();
+		AtomicReference<Context> updateContext = new AtomicReference<>();
+		doAnswer(invocation -> {
+			registerContext.set(Vertx.currentContext());
+			return invocation.callRealMethod();
+		}).when(dataStore).getSubscriber(streamId, "subscriber1");
+		doAnswer(invocation -> {
+			updateContext.set(Vertx.currentContext());
+			return invocation.callRealMethod();
+		}).when(dataStore).get(streamId);
+
+		viewerStats.registerNewViewer(streamId, "sessionId", "subscriber1");
+
+		//the update period is 10 seconds
+		Awaitility.await().atMost(20, TimeUnit.SECONDS).until(() -> registerContext.get() != null && updateContext.get() != null);
+		assertThat(updateContext.get()).isSameAs(registerContext.get());
+	}
+
 	// a live publisher keeps updateTime fresh, Broadcast.getStatus() needs it to report broadcasting
 	private static void refreshUpdateTime(DataStore dataStore, String streamId) {
 		BroadcastUpdate update = new BroadcastUpdate();
 		update.setUpdateTime(System.currentTimeMillis());
+		dataStore.updateBroadcastFields(streamId, update);
+	}
+
+	// what a close (startTime null) or a publish start writes to the datastore
+	private static void writeStatus(DataStore dataStore, String streamId, String status, Long startTime) {
+		BroadcastUpdate update = new BroadcastUpdate();
+		update.setStatus(status);
+		update.setStartTime(startTime);
+		update.setUpdateTime(System.currentTimeMillis());
+		update.setHlsViewerCount(0);
+		update.setDashViewerCount(0);
 		dataStore.updateBroadcastFields(streamId, update);
 	}
 

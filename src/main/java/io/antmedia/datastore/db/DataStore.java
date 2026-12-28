@@ -799,32 +799,34 @@ public abstract class DataStore {
 	public abstract boolean updateBroadcastFields(String streamId, BroadcastUpdate broadcast);
 
 	/**
-	 * Add or subtract the HLS viewer count from current value, only if the broadcast is streaming
+	 * Add or subtract the HLS viewer count from current value, only if the broadcast is streaming and its start time is still startTime
 	 * @param streamId
 	 * @param diffCount
+	 * @param startTime
 	 */
-	public boolean updateHLSViewerCount(String streamId, int diffCount) {
+	public boolean updateHLSViewerCount(String streamId, int diffCount, long startTime) {
 		if (appSettings.isWriteStatsToDatastore()) {
-			return updateHLSViewerCountLocal(streamId, diffCount);
+			return updateHLSViewerCountLocal(streamId, diffCount, startTime);
 		}
 		return false;
 	}
 
-	protected abstract boolean updateHLSViewerCountLocal(String streamId, int diffCount);
+	protected abstract boolean updateHLSViewerCountLocal(String streamId, int diffCount, long startTime);
 
 	/**
-	 * Add or subtract the DASH viewer count from current value, only if the broadcast is streaming
+	 * Add or subtract the DASH viewer count from current value, only if the broadcast is streaming and its start time is still startTime
 	 * @param streamId
 	 * @param diffCount
+	 * @param startTime
 	 */
-	public boolean updateDASHViewerCount(String streamId, int diffCount) {
+	public boolean updateDASHViewerCount(String streamId, int diffCount, long startTime) {
 		if (appSettings.isWriteStatsToDatastore()) {
-			return updateDASHViewerCountLocal(streamId, diffCount);
+			return updateDASHViewerCountLocal(streamId, diffCount, startTime);
 		}
 		return false;
 	}
 
-	protected abstract boolean updateDASHViewerCountLocal(String streamId, int diffCount);	
+	protected abstract boolean updateDASHViewerCountLocal(String streamId, int diffCount, long startTime);	
 
 
 	/**

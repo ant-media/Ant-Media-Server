@@ -155,6 +155,50 @@ public class DashViewerStatsTest {
 	}
 	
 	@Test
+	public void testLateViewerAfterCloseNotCountedInNextSession() {
+		DashViewerStats viewerStats = new DashViewerStats();
+		viewerStats.setVertx(vertx);
+		DataStore dataStore = new InMemoryDataStore("datastore");
+		dataStore.setAppSettings(new AppSettings());
+		viewerStats.setDataStore(dataStore);
+
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setStartTime(System.currentTimeMillis());
+		broadcast.setUpdateTime(System.currentTimeMillis());
+		String streamId = dataStore.save(broadcast);
+
+		viewerStats.registerNewViewer(streamId, "viewerA", null);
+		//the viewer entry is written after the pending counter, so waiting on it covers both
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
+		viewerStats.updateViewerCountProcess(ViewerStats.DASH_TYPE);
+		assertEquals(1, dataStore.get(streamId).getDashViewerCount());
+
+		//the stream closes
+		writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED, null);
+		viewerStats.resetViewerMap(streamId, ViewerStats.DASH_TYPE);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(
+				() -> viewerStats.getViewerCount(streamId) == 0 && viewerStats.getIncreaseCounterMap(streamId) == 0);
+
+		//the old player fetches the leftover manifest after the close
+		viewerStats.registerNewViewer(streamId, "viewerA", null);
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> viewerStats.getViewerCount(streamId) == 1);
+		assertEquals(1, viewerStats.getIncreaseCounterMap(streamId));
+
+		//the stream restarts strictly after the late request
+		long lateRequestTime = System.currentTimeMillis();
+		Awaitility.await().atMost(10, TimeUnit.SECONDS).until(() -> System.currentTimeMillis() > lateRequestTime);
+		writeStatus(dataStore, streamId, AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING, System.currentTimeMillis());
+
+		//the late viewer belongs to the closed session
+		viewerStats.updateViewerCountProcess(ViewerStats.DASH_TYPE);
+		assertEquals(0, dataStore.get(streamId).getDashViewerCount());
+		viewerStats.updateViewerCountProcess(ViewerStats.DASH_TYPE);
+		assertEquals(0, dataStore.get(streamId).getDashViewerCount());
+	}
+
+	@Test
 	public void testGetTimeout() {
 		AppSettings settings = new AppSettings();
 		
@@ -476,6 +520,17 @@ public class DashViewerStatsTest {
 	private static void refreshUpdateTime(DataStore dataStore, String streamId) {
 		BroadcastUpdate update = new BroadcastUpdate();
 		update.setUpdateTime(System.currentTimeMillis());
+		dataStore.updateBroadcastFields(streamId, update);
+	}
+
+	// what a close (startTime null) or a publish start writes to the datastore
+	private static void writeStatus(DataStore dataStore, String streamId, String status, Long startTime) {
+		BroadcastUpdate update = new BroadcastUpdate();
+		update.setStatus(status);
+		update.setStartTime(startTime);
+		update.setUpdateTime(System.currentTimeMillis());
+		update.setHlsViewerCount(0);
+		update.setDashViewerCount(0);
 		dataStore.updateBroadcastFields(streamId, update);
 	}
 

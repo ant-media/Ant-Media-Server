@@ -1293,13 +1293,13 @@ public class MongoStore extends DataStore {
 	 * {@inheritDoc}
 	 */
 	@Override
-	public boolean updateHLSViewerCountLocal(String streamId, int diffCount) {
+	public boolean updateHLSViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 		boolean result = false;
 		synchronized(broadcastLock) {
 			try {
 				// only while streaming, so a late diff can't follow closeBroadcast's reset
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId),
+				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId), Filters.eq(START_TIME, broadcastStartTime),
 						Filters.in(STATUS, List.of(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING, IAntMediaStreamHandler.BROADCAST_STATUS_PREPARING)));
 				UpdateResult queryResult = query.update(inc(HLS_VIEWER_COUNT, diffCount)).execute();
 
@@ -1322,13 +1322,13 @@ public class MongoStore extends DataStore {
 	 * {@inheritDoc}
 	 */
 	@Override
-	public boolean updateDASHViewerCountLocal(String streamId, int diffCount) {
+	public boolean updateDASHViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 		boolean result = false;
 		synchronized(broadcastLock) {
 			try {
 				// only while streaming, so a late diff can't follow closeBroadcast's reset
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId),
+				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId), Filters.eq(START_TIME, broadcastStartTime),
 						Filters.in(STATUS, List.of(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING, IAntMediaStreamHandler.BROADCAST_STATUS_PREPARING)));
 				UpdateResult queryResult = query.update(inc(DASH_VIEWER_COUNT, diffCount)).execute();
 				result = queryResult.getMatchedCount() == 1;

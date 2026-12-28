@@ -1087,6 +1087,74 @@ public class AppFunctionalV2Test {
 
 	}
 
+	@Test
+	public void testHLSViewerCountAfterRestartWithSameStreamId() throws Exception {
+
+		RestServiceV2Test restService = new RestServiceV2Test();
+		Broadcast stream = restService.createBroadcast("hlsRestart" + new Random().nextInt());
+		String streamId = stream.getStreamId();
+		String playlistUrl = "http://" + SERVER_ADDR + ":5080/LiveApp/streams/" + streamId + ".m3u8";
+		String publishCommand = ffmpegPath
+				+ " -re -i src/test/resources/test.flv  -codec copy -f flv rtmp://127.0.0.1/LiveApp/"
+				+ streamId;
+
+		Process firstPublisher = null;
+		Process secondPublisher = null;
+		try {
+			firstPublisher = execute(publishCommand);
+
+			//this request is a viewer as well
+			Awaitility.await().atMost(15, TimeUnit.SECONDS).until(() -> MuxingTest.testFile(playlistUrl));
+
+			Awaitility.await().atMost(25, TimeUnit.SECONDS).pollInterval(200, TimeUnit.MILLISECONDS)
+				.until(() -> restService.callGetBroadcast(streamId).getHlsViewerCount() >= 1);
+			long updateTime = System.currentTimeMillis();
+
+			//stop right after a periodic update so the close, the late request and the restart all fit before the next one
+			Awaitility.await().atMost(12, TimeUnit.SECONDS).pollInterval(100, TimeUnit.MILLISECONDS).until(() -> {
+				long sinceUpdate = (System.currentTimeMillis() - updateTime) % 10000;
+				return sinceUpdate >= 500 && sinceUpdate <= 2000;
+			});
+			long stopTime = System.currentTimeMillis();
+
+			firstPublisher.destroy();
+			Awaitility.await().atMost(8, TimeUnit.SECONDS).pollInterval(200, TimeUnit.MILLISECONDS).until(() -> {
+				Broadcast broadcast = restService.callGetBroadcast(streamId);
+				return AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED.equals(broadcast.getStatus())
+						&& broadcast.getHlsViewerCount() == 0;
+			});
+
+			//late request of an old player, it throws if the leftover playlist is not served
+			getURL(playlistUrl, new BasicCookieStore());
+
+			secondPublisher = execute(publishCommand);
+			Awaitility.await().atMost(8, TimeUnit.SECONDS).pollInterval(200, TimeUnit.MILLISECONDS)
+				.until(() -> AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING.equals(restService.callGetBroadcast(streamId).getStatus()));
+			logger.info("Stream {} is restarted {} ms after the stop", streamId, System.currentTimeMillis() - stopTime);
+
+			//nobody watches the new session, the assertion fails on the first non-zero read while during alone would keep polling
+			Awaitility.await().pollInterval(1, TimeUnit.SECONDS).during(25, TimeUnit.SECONDS).atMost(30, TimeUnit.SECONDS).until(() -> {
+				assertEquals(0, restService.callGetBroadcast(streamId).getHlsViewerCount());
+				return true;
+			});
+
+			//a real viewer of the new session is still counted
+			CookieStore cookieStore = new BasicCookieStore();
+			Awaitility.await().atMost(40, TimeUnit.SECONDS).pollInterval(2, TimeUnit.SECONDS).until(() -> {
+				getURL(playlistUrl, cookieStore);
+				return restService.callGetBroadcast(streamId).getHlsViewerCount() == 1;
+			});
+		}
+		finally {
+			if (firstPublisher != null) {
+				firstPublisher.destroy();
+			}
+			if (secondPublisher != null) {
+				secondPublisher.destroy();
+			}
+		}
+	}
+
 
 	/**
 	 * TODO: This test case should be improved

@@ -172,6 +172,7 @@ public class DBStoresUnitTest {
 		testUpdateDashViewerCount(dataStore);
 		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
 		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
+		testViewerCountNotUpdatedForOtherSession(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -278,6 +279,7 @@ public class DBStoresUnitTest {
 		testUpdateDashViewerCount(dataStore);
 		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
 		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
+		testViewerCountNotUpdatedForOtherSession(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -376,6 +378,7 @@ public class DBStoresUnitTest {
 		testUpdateDashViewerCount(dataStore);
 		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
 		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
+		testViewerCountNotUpdatedForOtherSession(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -464,6 +467,7 @@ public class DBStoresUnitTest {
 		testUpdateDashViewerCount(dataStore);
 		testCloseBroadcastResetsHlsDashViewerCount(dataStore);
 		testViewerCountNotUpdatedWhenNotStreaming(dataStore);
+		testViewerCountNotUpdatedForOtherSession(dataStore);
 		testWebRTCViewerCount(dataStore);
 		testRTMPViewerCount(dataStore);
 		testTokenOperations(dataStore);
@@ -1345,7 +1349,7 @@ public class DBStoresUnitTest {
 			if (viewerCount % 2 == 0) {
 				viewerCount = -1 * viewerCount;
 			}
-			assertTrue(dataStore.updateHLSViewerCount(key, viewerCount));
+			assertTrue(dataStore.updateHLSViewerCount(key, viewerCount, broadcast.getStartTime()));
 
 			totalCountFor1 += viewerCount;
 
@@ -1353,7 +1357,7 @@ public class DBStoresUnitTest {
 			if (viewerCount2 % 2 == 0) {
 				viewerCount2 = -1 * viewerCount2;
 			}
-			assertTrue(dataStore.updateHLSViewerCount(key2, viewerCount2));
+			assertTrue(dataStore.updateHLSViewerCount(key2, viewerCount2, broadcast2.getStartTime()));
 			totalCountFor2 += viewerCount2;
 
 			assertEquals(totalCountFor1, dataStore.get(key).getHlsViewerCount());
@@ -1388,7 +1392,7 @@ public class DBStoresUnitTest {
 			if (viewerCount % 2 == 0) {
 				viewerCount = -1 * viewerCount;
 			}
-			assertTrue(dataStore.updateDASHViewerCount(key, viewerCount));
+			assertTrue(dataStore.updateDASHViewerCount(key, viewerCount, broadcast.getStartTime()));
 
 			totalCountFor1 += viewerCount;
 
@@ -1396,7 +1400,7 @@ public class DBStoresUnitTest {
 			if (viewerCount2 % 2 == 0) {
 				viewerCount2 = -1 * viewerCount2;
 			}
-			assertTrue(dataStore.updateDASHViewerCount(key2, viewerCount2));
+			assertTrue(dataStore.updateDASHViewerCount(key2, viewerCount2, broadcast2.getStartTime()));
 			totalCountFor2 += viewerCount2;
 
 			assertEquals(totalCountFor1, dataStore.get(key).getDashViewerCount());
@@ -1417,8 +1421,8 @@ public class DBStoresUnitTest {
 		broadcast.setUpdateTime(System.currentTimeMillis());
 		String key = dataStore.save(broadcast);
 
-		assertTrue(dataStore.updateHLSViewerCount(key, 5));
-		assertTrue(dataStore.updateDASHViewerCount(key, 3));
+		assertTrue(dataStore.updateHLSViewerCount(key, 5, broadcast.getStartTime()));
+		assertTrue(dataStore.updateDASHViewerCount(key, 3, broadcast.getStartTime()));
 		assertEquals(5, dataStore.get(key).getHlsViewerCount());
 		assertEquals(3, dataStore.get(key).getDashViewerCount());
 
@@ -1445,8 +1449,8 @@ public class DBStoresUnitTest {
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_FINISHED);
 		String key = dataStore.save(broadcast);
 
-		assertFalse(dataStore.updateHLSViewerCount(key, 3));
-		assertFalse(dataStore.updateDASHViewerCount(key, 2));
+		assertFalse(dataStore.updateHLSViewerCount(key, 3, broadcast.getStartTime()));
+		assertFalse(dataStore.updateDASHViewerCount(key, 2, broadcast.getStartTime()));
 
 		clearBroadcastCache(dataStore, key);
 		assertEquals(0, dataStore.get(key).getHlsViewerCount());
@@ -1457,12 +1461,37 @@ public class DBStoresUnitTest {
 		broadcastUpdate.setUpdateTime(System.currentTimeMillis());
 		assertTrue(dataStore.updateBroadcastFields(key, broadcastUpdate));
 
-		assertTrue(dataStore.updateHLSViewerCount(key, 3));
-		assertTrue(dataStore.updateDASHViewerCount(key, 2));
+		assertTrue(dataStore.updateHLSViewerCount(key, 3, broadcast.getStartTime()));
+		assertTrue(dataStore.updateDASHViewerCount(key, 2, broadcast.getStartTime()));
 
 		clearBroadcastCache(dataStore, key);
 		assertEquals(3, dataStore.get(key).getHlsViewerCount());
 		assertEquals(2, dataStore.get(key).getDashViewerCount());
+
+		dataStore.delete(key);
+	}
+
+	public void testViewerCountNotUpdatedForOtherSession(DataStore dataStore) {
+		long startTime = System.currentTimeMillis();
+		Broadcast broadcast = new Broadcast();
+		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(startTime);
+		broadcast.setStartTime(startTime);
+		String key = dataStore.save(broadcast);
+
+		assertThat(dataStore.updateHLSViewerCount(key, 2, startTime)).isTrue();
+		assertThat(dataStore.updateDASHViewerCount(key, 2, startTime)).isTrue();
+
+		clearBroadcastCache(dataStore, key);
+		assertThat(dataStore.get(key).getHlsViewerCount()).isEqualTo(2);
+		assertThat(dataStore.get(key).getDashViewerCount()).isEqualTo(2);
+
+		assertThat(dataStore.updateHLSViewerCount(key, 2, startTime + 1)).isFalse();
+		assertThat(dataStore.updateDASHViewerCount(key, 2, startTime + 1)).isFalse();
+
+		clearBroadcastCache(dataStore, key);
+		assertThat(dataStore.get(key).getHlsViewerCount()).isEqualTo(2);
+		assertThat(dataStore.get(key).getDashViewerCount()).isEqualTo(2);
 
 		dataStore.delete(key);
 	}
@@ -3125,7 +3154,7 @@ public class DBStoresUnitTest {
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
-		assertFalse(dataStore.updateHLSViewerCount(key, 1));
+		assertFalse(dataStore.updateHLSViewerCount(key, 1, broadcast.getStartTime()));
 		assertEquals(0, dataStore.get(key).getHlsViewerCount());
 	}
 
@@ -3134,7 +3163,7 @@ public class DBStoresUnitTest {
 		broadcast.setName("test");
 		String key = dataStore.save(broadcast);
 
-		assertFalse(dataStore.updateDASHViewerCount(key, 1));
+		assertFalse(dataStore.updateDASHViewerCount(key, 1, broadcast.getStartTime()));
 		assertEquals(0, dataStore.get(key).getDashViewerCount());
 	}
 
