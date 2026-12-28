@@ -2,6 +2,13 @@ package io.antmedia.test.webrtc.adaptor;
 
 import static org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_YUV420P;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -51,6 +58,25 @@ public class RTMPAdaptorTest {
 
 	//moved to enterprise because it's crashing time to time in travis ci while loading the lib and I could not resolve
 	//mekya
+
+	@Test
+	public void audioOnlyRecorderWaitsForFirstFrame() {
+		String url = "rtmp://localhost/live/test";
+		RTMPAdaptor adaptor = spy(new RTMPAdaptor(url, null, 0));
+		adaptor.setEnableVideo(false);
+		FFmpegFrameRecorder recorder = mock(FFmpegFrameRecorder.class);
+		doReturn(recorder).when(adaptor).getNewRecorder(url, 0, 0, "flv");
+
+		adaptor.encodeAudio();
+		assertNull(adaptor.getRecorder());
+		verify(adaptor, never()).getNewRecorder(url, 0, 0, "flv");
+
+		AudioFrame frame = new AudioFrame(ByteBuffer.allocateDirect(960), 1, 48000);
+		adaptor.getAudioFrameQueue().offer(frame);
+		adaptor.encodeAudio();
+		assertSame(recorder, adaptor.getRecorder());
+		assertSame(frame, adaptor.getAudioFrameQueue().peek());
+	}
 
 	@Test
 	public void testSetStunServerUri() {
