@@ -103,6 +103,7 @@ public class RTMPAdaptor extends Adaptor {
 	private long videoFrameLastTimestampMs;
 	private String turnServerUsername;
 	private String turnServerCredential;
+	private String iceServersConfig;
 
 	public static class AudioFrame 
 	{
@@ -265,29 +266,28 @@ public class RTMPAdaptor extends Adaptor {
 				.createPeerConnectionFactory();
 	}
 	
+	List<IceServer> buildIceServers() {
+		List<IceServer> iceServers = new ArrayList<>();
+		if (stunServerUri != null && !stunServerUri.isBlank()) {
+			Builder builder = IceServer.builder(stunServerUri);
+			if (turnServerUsername != null && !turnServerUsername.isEmpty()) {
+				builder.setUsername(turnServerUsername);
+			}
+			if (turnServerCredential != null && !turnServerCredential.isEmpty()) {
+				builder.setPassword(turnServerCredential);
+			}
+			iceServers.add(builder.createIceServer());
+		}
+
+		WebRTCUtils.parseIceServers(iceServersConfig, iceServers);
+		return iceServers;
+	}
+
 	public boolean initPeerConnection(PeerConnectionFactory pcf) {
 		peerConnectionFactory = createPeerConnectionFactory();
 
-		List<IceServer> iceServers = new ArrayList<>();
-		iceServers.add(IceServer.builder(getStunServerUri()).createIceServer());
-
-		Builder iceServerBuilder = IceServer.builder(stunServerUri);
-
-		if (turnServerUsername != null && !turnServerUsername.isEmpty())
-		{
-			iceServerBuilder.setUsername(turnServerUsername);
-		}
-
-		if (turnServerCredential != null && !turnServerCredential.isEmpty()) 
-		{
-			iceServerBuilder.setPassword(turnServerCredential);
-		}
-
-		iceServers.add(iceServerBuilder.createIceServer());
-
-
 		PeerConnection.RTCConfiguration rtcConfig =
-				new PeerConnection.RTCConfiguration(iceServers);
+				new PeerConnection.RTCConfiguration(buildIceServers());
 
 
 		// Enable DTLS for normal calls and disable for loopback calls.
@@ -628,9 +628,14 @@ public class RTMPAdaptor extends Adaptor {
 	}
 
 	public void setStunServerUri(String stunServerUri, String username, String credential) {
+		setStunServerUri(stunServerUri, username, credential, null);
+	}
+
+	public void setStunServerUri(String stunServerUri, String username, String credential, String iceServersConfig) {
 		this.stunServerUri = stunServerUri;
 		this.turnServerUsername = username;
-		this.turnServerCredential = credential;	
+		this.turnServerCredential = credential;
+		this.iceServersConfig = iceServersConfig;
 	}
 
 	public void setPortRange(int webRTCPortRangeMin, int webRTCPortRangeMax) {

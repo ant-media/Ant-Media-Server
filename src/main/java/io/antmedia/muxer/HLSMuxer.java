@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.gson.JsonObject;
@@ -579,8 +580,12 @@ public class HLSMuxer extends Muxer  {
 				//SEGMENT_SUFFIX_TS is %09d.ts
 				//convert segmentFileName to regular expression
 
-				int indexOfSuffix = 0;
-				indexOfSuffix = segmentFilename.indexOf(segmentFileNameSuffix);
+				int indexOfSuffix = StringUtils.isNotEmpty(segmentFileNameSuffix)
+						? segmentFilename.lastIndexOf(segmentFileNameSuffix)
+						: segmentFilename.lastIndexOf(LETTER_DOT);
+				if (indexOfSuffix < 0) {
+					indexOfSuffix = segmentFilename.lastIndexOf(LETTER_DOT);
+				}
 
 				String regularExpression = getHLSFilesRegularExpression(indexOfSuffix);
 				File[] files = getHLSFilesInDirectory(file, regularExpression);
@@ -614,12 +619,76 @@ public class HLSMuxer extends Muxer  {
 	}
 	
 	public String getHLSFilesRegularExpression(int indexOfSuffix) {
-		String segmentFileWithoutSuffix = segmentFilename.substring(segmentFilename.lastIndexOf("/")+1, indexOfSuffix);
-		String hlsFileExtensions = TS_EXTENSION + "|" + FMP4_EXTENSION + "|vtt|m3u8";
+		return buildHLSFilesRegularExpression(segmentFilename, indexOfSuffix, variantStreamMappingEnabled);
+	}
+
+	@VisibleForTesting
+	static String buildHLSFilesRegularExpression(String segmentFilename, int indexOfSuffix, boolean variantStreamMappingEnabled) {
+		String filePrefix = segmentFilename.substring(segmentFilename.lastIndexOf("/") + 1, indexOfSuffix);
+		String suffixWithExtension = segmentFilename.substring(indexOfSuffix);
+		int dotIndex = suffixWithExtension.lastIndexOf(LETTER_DOT);
+		String suffixRegex = segmentSuffixToRegex(dotIndex >= 0 ? suffixWithExtension.substring(0, dotIndex) : suffixWithExtension);
 		if (variantStreamMappingEnabled) {
-			segmentFileWithoutSuffix = segmentFileWithoutSuffix.replace("%v", ".*");
+			String baseName = filePrefix.endsWith("_%v") ? filePrefix.substring(0, filePrefix.length() - 3) : filePrefix;
+			String variantPrefix = Pattern.quote(baseName + "_") + "[^.]+";
+			return "^(?:" + variantPrefix + "(?:\\.m3u8|" + suffixRegex + "\\.(?:" + TS_EXTENSION + "|" + FMP4_EXTENSION + "|vtt))"
+					+ "|" + Pattern.quote(baseName) + "_subtitles_\\d+_\\d+\\.vtt)$";
 		}
-		return segmentFileWithoutSuffix + ".*\\.(?:" + hlsFileExtensions + ")$";
+		return "^" + Pattern.quote(filePrefix) + "(?:" + suffixRegex + "\\.(?:" + TS_EXTENSION + "|" + FMP4_EXTENSION + ")"
+				+ "|_master\\.m3u8|_subtitles_\\d+\\.m3u8|_subtitles_\\d+_\\d+\\.vtt)$";
+	}
+
+	private static String segmentSuffixToRegex(String suffixFormat) {
+		boolean strftime = suffixFormat.contains("%s") || suffixFormat.contains("%Y") || suffixFormat.contains("%m");
+		StringBuilder regex = new StringBuilder();
+		int i = 0;
+		while (i < suffixFormat.length()) {
+			if (suffixFormat.charAt(i) != '%' || i + 1 >= suffixFormat.length()) {
+				int start = i++;
+				while (i < suffixFormat.length() && suffixFormat.charAt(i) != '%') {
+					i++;
+				}
+				regex.append(Pattern.quote(suffixFormat.substring(start, i)));
+				continue;
+			}
+
+			int pos = i + 1;
+			boolean escapedPercent = suffixFormat.charAt(pos) == '%';
+			if (escapedPercent) {
+				pos++;
+			}
+
+			int digitsStart = pos;
+			while (pos < suffixFormat.length() && Character.isDigit(suffixFormat.charAt(pos))) {
+				pos++;
+			}
+			boolean isPrintfInt = pos < suffixFormat.length()
+					&& (suffixFormat.charAt(pos) == 'd' || suffixFormat.charAt(pos) == 'i' || suffixFormat.charAt(pos) == 'u');
+
+			if (isPrintfInt && (escapedPercent ? strftime : !(strftime && digitsStart == pos && suffixFormat.charAt(pos) == 'd'))) {
+				int width = (pos > digitsStart && pos - digitsStart <= 9) ? Integer.parseInt(suffixFormat.substring(digitsStart, pos)) : 0;
+				regex.append(width > 0 ? "\\d{" + width + "}" : "\\d+");
+				i = pos + 1;
+				continue;
+			}
+			if (escapedPercent) {
+				regex.append(Pattern.quote("%"));
+				i += 2;
+				continue;
+			}
+
+			regex.append(switch (suffixFormat.charAt(i + 1)) {
+				case 'Y' -> "\\d{4}";
+				case 'y', 'm', 'd', 'H', 'M', 'S', 'I', 'U', 'W' -> "\\d{2}";
+				case 'j' -> "\\d{3}";
+				case 's' -> "\\d{10}";
+				case 'F' -> "\\d{4}-\\d{2}-\\d{2}";
+				case 'T' -> "\\d{2}:\\d{2}:\\d{2}";
+				default -> "[^./]+";
+			});
+			i += 2;
+		}
+		return regex.toString();
 	}
 
 	@SuppressWarnings("javasecurity:S2076") //because we check if input url is valid or not
@@ -726,7 +795,11 @@ public class HLSMuxer extends Muxer  {
 	}
 
 	public static File[] getHLSFilesInDirectory(File localFile, String regularExpression) {
-		return localFile.getParentFile().listFiles((dir, name) -> 
+		File parent = localFile.getParentFile();
+		if (parent == null) {
+			return null;
+		}
+		return parent.listFiles((dir, name) ->
 		//matches m3u8 file or ts segment file
 		name.equals(localFile.getName()) || name.matches(regularExpression)
 				);
