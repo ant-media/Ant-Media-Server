@@ -63,7 +63,7 @@ xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/ma
    
     <properties>
         <!-- Pinned release archives; checksums below must change with the version. -->
-        <native.webrtc.version>1.1.2</native.webrtc.version>
+        <native.webrtc.version>1.1.1</native.webrtc.version>
         <native.webrtc.x64.url>https://github.com/ant-media/native-webrtc-build/releases/download/v${native.webrtc.version}/libjingle-peerconnection-${native.webrtc.version}-linux-x64.tar.gz</native.webrtc.x64.url>
         <native.webrtc.arm64.url>https://github.com/ant-media/native-webrtc-build/releases/download/v${native.webrtc.version}/libjingle-peerconnection-${native.webrtc.version}-linux-arm64.tar.gz</native.webrtc.arm64.url>
         <skipTests>false</skipTests>
@@ -112,7 +112,7 @@ xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/ma
                         <configuration>
                             <url>${native.webrtc.x64.url}</url>
                             <outputFileName>libjingle-peerconnection-${native.webrtc.version}-linux-x64.tar.gz</outputFileName>
-                            <sha256>5a2efb4fc8bea742188da7316cb8af3caac5601c87983439e7356f24d902fbae</sha256>
+                            <sha256>1e26177cf5be729045d226262f0d307ebe6312cd60ea51b9bbe593a18b518a9b</sha256>
                         </configuration>
                     </execution>
                     <execution>
@@ -122,7 +122,7 @@ xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/ma
                         <configuration>
                             <url>${native.webrtc.arm64.url}</url>
                             <outputFileName>libjingle-peerconnection-${native.webrtc.version}-linux-arm64.tar.gz</outputFileName>
-                            <sha256>0b0f6422880397f6c8f4f5d8a72412da186a68f714ba4d1997c7468b200839a9</sha256>
+                            <sha256>937575f3cc4cd7693480f1cb44d4af3a85bbd4fdb250264df2dfd7c5d26d6505</sha256>
                         </configuration>
                     </execution>
                 </executions>
@@ -741,8 +741,8 @@ xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/ma
             <id>native-webrtc-authenticated</id>
             <activation><property><name>env.GITHUB_TOKEN</name></property></activation>
             <properties>
-                <native.webrtc.x64.url>https://api.github.com/repos/ant-media/native-webrtc-build/releases/assets/957903121</native.webrtc.x64.url>
-                <native.webrtc.arm64.url>https://api.github.com/repos/ant-media/native-webrtc-build/releases/assets/957903119</native.webrtc.arm64.url>
+                <native.webrtc.x64.url>https://api.github.com/repos/ant-media/native-webrtc-build/releases/assets/956907573</native.webrtc.x64.url>
+                <native.webrtc.arm64.url>https://api.github.com/repos/ant-media/native-webrtc-build/releases/assets/956907574</native.webrtc.arm64.url>
             </properties>
             <build>
                 <plugins>
