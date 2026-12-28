@@ -53,6 +53,8 @@ public class WhepEndpoint extends RestServiceBase {
 
     private static final Logger logger = LoggerFactory.getLogger(WhepEndpoint.class);
 
+    public static final int RETRY_AFTER_SECONDS = 10;
+
     /**
      * Get the answer from the client and start the playback
      * @param uriInfo
@@ -105,6 +107,10 @@ public class WhepEndpoint extends RestServiceBase {
     public Response prepareResponse(Result result, UriInfo uriInfo) {
         try {
             if (!result.isSuccess()) {
+                if (result.getErrorId() == Status.CONFLICT.getStatusCode()) {
+                    // stream not live yet, client should retry (draft-ietf-wish-whep 4.3.9)
+                    return Response.status(Status.CONFLICT).header("Retry-After", RETRY_AFTER_SECONDS).entity(result.getMessage()).build();
+                }
                 return Response.status(Status.FORBIDDEN).entity(result.getMessage()).build();
             }
             

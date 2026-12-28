@@ -51,14 +51,8 @@ jobs:
           fi
           echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-6.0.gpg ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/6.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-6.0.list
       
-      - name: Add Redis repository
-        run: |
-            sudo rm -rf /usr/share/keyrings/redis-archive-keyring.gpg
-            curl -fsSL https://packages.redis.io/gpg | sudo gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-            echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
-
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y redis redis-tools mongodb-org ffmpeg wondershaper
+        run: sudo apt-get update && sudo apt-get install -y redis-server redis-tools mongodb-org ffmpeg wondershaper
 
       - name: Start Redis
         run: sudo systemctl start redis-server
@@ -405,12 +399,6 @@ jobs:
           fi
           echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-6.0.gpg ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/6.0 multiverse" | sudo tee /etc/apt/sources.list.d/mongodb-org-6.0.list
       
-      - name: Add Redis repository
-        run: |
-            sudo rm -rf /usr/share/keyrings/redis-archive-keyring.gpg
-            curl -fsSL https://packages.redis.io/gpg | sudo gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-            echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/redis.list
-      
       - name: Install FFmpeg 8
         run: |
           curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
@@ -427,7 +415,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update -o Acquire::Retries=5
-          sudo apt-get install -y redis redis-tools mongodb-org wondershaper
+          sudo apt-get install -y redis-server redis-tools mongodb-org wondershaper
           ffmpeg -version | head -n 1
 
       - name: Start Redis

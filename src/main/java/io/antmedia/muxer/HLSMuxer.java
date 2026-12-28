@@ -16,9 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.gson.JsonObject;
@@ -56,8 +58,7 @@ public class HLSMuxer extends Muxer  {
 	public static final String HLS_SEGMENT_TYPE_MPEGTS = "mpegts";
 	public static final String HLS_SEGMENT_TYPE_FMP4 = "fmp4";
 
-	public static final String HLS_FILES_REGEX_MATCHER = "(\\d{9}\\.(ts|fmp4)|\\.m3u8)$";
-	
+	public static final String HLS_FILES_REGEX_MATCHER = "(\\d{9}\\.(ts|fmp4)|\\d+\\.vtt|\\.m3u8)$";
 	private static final String VARIANT_AUDIO_GROUP = "audio";
 
 	public static final long BANDWIDTH_STEP = 500000;
@@ -105,11 +106,11 @@ public class HLSMuxer extends Muxer  {
 	private AVPacket tmpPacketForSEI;
 
 	private String segmentFileNameSuffix;
-	
 	private boolean variantStreamMappingEnabled;
+	private final WebVttPlaylistManager webVttPlaylistManager = new WebVttPlaylistManager();
 
 	private long stableBandwidthBps;
-	
+
 
 
 	public HLSMuxer(Vertx vertx, StorageClient storageClient, String s3StreamsFolderPath, int uploadExtensionsToS3, String httpEndpoint, boolean addDateTimeToResourceName) {
@@ -230,6 +231,9 @@ public class HLSMuxer extends Muxer  {
 			
 			options.put("start_number", ""+startIndex);
 
+			webVttPlaylistManager.configureOutput(file, initialResourceNameWithoutExtension, streamId);
+			webVttPlaylistManager.initializePlaylists();
+
 
 			tmpPacketForSEI = avcodec.av_packet_alloc();
 			isInitialized = true;
@@ -270,6 +274,14 @@ public class HLSMuxer extends Muxer  {
 	}
 
 	@Override
+	protected boolean checkToDropPacket(AVPacket pkt, int codecType) {
+		if (webVttPlaylistManager.containsTrack(pkt.stream_index()) && codecType == AVMEDIA_TYPE_DATA) {
+			return true;
+		}
+		return super.checkToDropPacket(pkt, codecType);
+	}
+
+	@Override
 	public synchronized void writePacket(AVPacket pkt, AVRational inputTimebase, AVRational outputTimebase, int codecType)
 	{
 
@@ -304,6 +316,9 @@ public class HLSMuxer extends Muxer  {
 		} 
 		else {
 			super.writePacket(pkt, inputTimebase, outputTimebase, codecType);
+		}
+		if (codecType == AVMEDIA_TYPE_VIDEO && webVttPlaylistManager.hasTracks()) {
+			webVttPlaylistManager.synchronizeChangedPlaylists();
 		}
 
 	}
@@ -390,7 +405,32 @@ public class HLSMuxer extends Muxer  {
 	public boolean writeHeader() {
 		configureVariantStreamMappingIfRequired();
 		createID3StreamIfRequired();
-		return super.writeHeader();
+		boolean result = super.writeHeader();
+		if (result && webVttPlaylistManager.hasTracks()) {
+			if (variantStreamMappingEnabled) {
+				webVttPlaylistManager.attachToVariantMasterPlaylist();
+			}
+			else {
+				webVttPlaylistManager.writeWebVttMasterPlaylist();
+			}
+		}
+		return result;
+	}
+
+	public void setWebVttTracks(Collection<WebVttTrack> tracks) {
+		webVttPlaylistManager.configureOutput(file, initialResourceNameWithoutExtension, streamId);
+		webVttPlaylistManager.setWebVttTracks(tracks);
+	}
+
+	public void addWebVttTrack(WebVttTrack track) {
+		webVttPlaylistManager.configureOutput(file, initialResourceNameWithoutExtension, streamId);
+		webVttPlaylistManager.addWebVttTrack(track);
+	}
+
+	public synchronized void writeWebVttCue(int inputStreamIndex, WebVttCue cue) {
+		if (isRunning.get()) {
+			webVttPlaylistManager.writeWebVttCue(inputStreamIndex, cue);
+		}
 	}
 	
 	public void configureVariantStreamMappingIfRequired() {
@@ -513,6 +553,7 @@ public class HLSMuxer extends Muxer  {
 			return;
 
 		super.writeTrailer();
+		webVttPlaylistManager.synchronizeFinalPlaylists();
 
 		//We provide a solution to have full mp4 recording even for stream are interrupted.
 		//It works in this way:
@@ -539,8 +580,12 @@ public class HLSMuxer extends Muxer  {
 				//SEGMENT_SUFFIX_TS is %09d.ts
 				//convert segmentFileName to regular expression
 
-				int indexOfSuffix = 0;
-				indexOfSuffix = segmentFilename.indexOf(segmentFileNameSuffix);
+				int indexOfSuffix = StringUtils.isNotEmpty(segmentFileNameSuffix)
+						? segmentFilename.lastIndexOf(segmentFileNameSuffix)
+						: segmentFilename.lastIndexOf(LETTER_DOT);
+				if (indexOfSuffix < 0) {
+					indexOfSuffix = segmentFilename.lastIndexOf(LETTER_DOT);
+				}
 
 				String regularExpression = getHLSFilesRegularExpression(indexOfSuffix);
 				File[] files = getHLSFilesInDirectory(file, regularExpression);
@@ -574,13 +619,76 @@ public class HLSMuxer extends Muxer  {
 	}
 	
 	public String getHLSFilesRegularExpression(int indexOfSuffix) {
-		String segmentFileWithoutSuffix = segmentFilename.substring(segmentFilename.lastIndexOf("/")+1, indexOfSuffix);
-		String hlsFileExtensions = TS_EXTENSION + "|" + FMP4_EXTENSION;
+		return buildHLSFilesRegularExpression(segmentFilename, indexOfSuffix, variantStreamMappingEnabled);
+	}
+
+	@VisibleForTesting
+	static String buildHLSFilesRegularExpression(String segmentFilename, int indexOfSuffix, boolean variantStreamMappingEnabled) {
+		String filePrefix = segmentFilename.substring(segmentFilename.lastIndexOf("/") + 1, indexOfSuffix);
+		String suffixWithExtension = segmentFilename.substring(indexOfSuffix);
+		int dotIndex = suffixWithExtension.lastIndexOf(LETTER_DOT);
+		String suffixRegex = segmentSuffixToRegex(dotIndex >= 0 ? suffixWithExtension.substring(0, dotIndex) : suffixWithExtension);
 		if (variantStreamMappingEnabled) {
-			segmentFileWithoutSuffix = segmentFileWithoutSuffix.replace("%v", ".*");
-			hlsFileExtensions += "|m3u8";
+			String baseName = filePrefix.endsWith("_%v") ? filePrefix.substring(0, filePrefix.length() - 3) : filePrefix;
+			String variantPrefix = Pattern.quote(baseName + "_") + "[^.]+";
+			return "^(?:" + variantPrefix + "(?:\\.m3u8|" + suffixRegex + "\\.(?:" + TS_EXTENSION + "|" + FMP4_EXTENSION + "|vtt))"
+					+ "|" + Pattern.quote(baseName) + "_subtitles_\\d+_\\d+\\.vtt)$";
 		}
-		return segmentFileWithoutSuffix + ".*\\.(?:" + hlsFileExtensions + ")$";
+		return "^" + Pattern.quote(filePrefix) + "(?:" + suffixRegex + "\\.(?:" + TS_EXTENSION + "|" + FMP4_EXTENSION + ")"
+				+ "|_master\\.m3u8|_subtitles_\\d+\\.m3u8|_subtitles_\\d+_\\d+\\.vtt)$";
+	}
+
+	private static String segmentSuffixToRegex(String suffixFormat) {
+		boolean strftime = suffixFormat.contains("%s") || suffixFormat.contains("%Y") || suffixFormat.contains("%m");
+		StringBuilder regex = new StringBuilder();
+		int i = 0;
+		while (i < suffixFormat.length()) {
+			if (suffixFormat.charAt(i) != '%' || i + 1 >= suffixFormat.length()) {
+				int start = i++;
+				while (i < suffixFormat.length() && suffixFormat.charAt(i) != '%') {
+					i++;
+				}
+				regex.append(Pattern.quote(suffixFormat.substring(start, i)));
+				continue;
+			}
+
+			int pos = i + 1;
+			boolean escapedPercent = suffixFormat.charAt(pos) == '%';
+			if (escapedPercent) {
+				pos++;
+			}
+
+			int digitsStart = pos;
+			while (pos < suffixFormat.length() && Character.isDigit(suffixFormat.charAt(pos))) {
+				pos++;
+			}
+			boolean isPrintfInt = pos < suffixFormat.length()
+					&& (suffixFormat.charAt(pos) == 'd' || suffixFormat.charAt(pos) == 'i' || suffixFormat.charAt(pos) == 'u');
+
+			if (isPrintfInt && (escapedPercent ? strftime : !(strftime && digitsStart == pos && suffixFormat.charAt(pos) == 'd'))) {
+				int width = (pos > digitsStart && pos - digitsStart <= 9) ? Integer.parseInt(suffixFormat.substring(digitsStart, pos)) : 0;
+				regex.append(width > 0 ? "\\d{" + width + "}" : "\\d+");
+				i = pos + 1;
+				continue;
+			}
+			if (escapedPercent) {
+				regex.append(Pattern.quote("%"));
+				i += 2;
+				continue;
+			}
+
+			regex.append(switch (suffixFormat.charAt(i + 1)) {
+				case 'Y' -> "\\d{4}";
+				case 'y', 'm', 'd', 'H', 'M', 'S', 'I', 'U', 'W' -> "\\d{2}";
+				case 'j' -> "\\d{3}";
+				case 's' -> "\\d{10}";
+				case 'F' -> "\\d{4}-\\d{2}-\\d{2}";
+				case 'T' -> "\\d{2}:\\d{2}:\\d{2}";
+				default -> "[^./]+";
+			});
+			i += 2;
+		}
+		return regex.toString();
 	}
 
 	@SuppressWarnings("javasecurity:S2076") //because we check if input url is valid or not
@@ -687,7 +795,11 @@ public class HLSMuxer extends Muxer  {
 	}
 
 	public static File[] getHLSFilesInDirectory(File localFile, String regularExpression) {
-		return localFile.getParentFile().listFiles((dir, name) -> 
+		File parent = localFile.getParentFile();
+		if (parent == null) {
+			return null;
+		}
+		return parent.listFiles((dir, name) ->
 		//matches m3u8 file or ts segment file
 		name.equals(localFile.getName()) || name.matches(regularExpression)
 				);
