@@ -376,7 +376,9 @@ public class RTMPAdaptor extends Adaptor {
 			try {
 				if (peerConnection != null) {
 					peerConnection.close();
-					recorder.stop();
+					if (recorder != null) {
+						recorder.stop();
+					}
 					peerConnection.dispose();
 					peerConnectionFactory.dispose();
 					peerConnection = null;
@@ -437,8 +439,8 @@ public class RTMPAdaptor extends Adaptor {
 				}
 			}
 		}
-		// if there is no video, init the recorder
-		else if (!enableVideo)
+		// The first queued frame guarantees that WebRTC has initialized the channel count.
+		else if (!enableVideo && !audioFrameQueue.isEmpty())
 		{
 			//get recorder with 0x0 resolution to start audio publish. 
 			//if we give resolution 0x0, it does not create video stream
