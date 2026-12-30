@@ -380,9 +380,10 @@ public class BroadcastRestServiceV2UnitTest {
 		restServiceReal.setDataStore(dataStore);
 		Broadcast broadcast = new Broadcast();
 		broadcast.setStatus(AntMediaApplicationAdapter.BROADCAST_STATUS_BROADCASTING);
+		broadcast.setUpdateTime(System.currentTimeMillis());
 		String streamId = dataStore.save(broadcast);
 
-		dataStore.updateHLSViewerCount(streamId, 30);
+		dataStore.updateHLSViewerCount(streamId, 30, broadcast.getStartTime());
 		BroadcastStatistics broadcastStatistics = restServiceReal.getBroadcastStatistics(streamId);
 		assertNotNull(broadcastStatistics);
 		assertEquals(30, broadcastStatistics.totalHLSWatchersCount);

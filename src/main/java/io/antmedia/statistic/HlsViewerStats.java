@@ -36,10 +36,7 @@ public class HlsViewerStats extends ViewerStats implements IStreamStats, Applica
 		AntMediaApplicationAdapter adapter = (AntMediaApplicationAdapter)applicationContext.getBean(AntMediaApplicationAdapter.BEAN_NAME);
 		appName = adapter.getScope().getName();
 		
-		vertx.setPeriodic(DEFAULT_TIME_PERIOD_FOR_VIEWER_COUNT, yt-> 
-		{
-			updateViewerCountProcess(HLS_TYPE);
-		});	
+		vertx.setPeriodic(DEFAULT_TIME_PERIOD_FOR_VIEWER_COUNT, yt -> runOnStatsContext(h -> updateViewerCountProcess(HLS_TYPE)));
 	}
 
 }

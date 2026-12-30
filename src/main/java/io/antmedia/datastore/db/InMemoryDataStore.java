@@ -466,11 +466,11 @@ public class InMemoryDataStore extends DataStore {
 	}
 
 	@Override
-	public synchronized boolean updateHLSViewerCountLocal(String streamId, int diffCount) {
+	public synchronized boolean updateHLSViewerCountLocal(String streamId, int diffCount, long startTime) {
 		boolean result = false;
 		if (streamId != null) {
 			Broadcast broadcast = broadcastMap.get(streamId);
-			if (broadcast != null) {
+			if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus()) && broadcast.getStartTime() == startTime) {
 				int hlsViewerCount = broadcast.getHlsViewerCount();
 				hlsViewerCount += diffCount;
 
@@ -483,11 +483,11 @@ public class InMemoryDataStore extends DataStore {
 	}
 
 	@Override
-	public synchronized boolean updateDASHViewerCountLocal(String streamId, int diffCount) {
+	public synchronized boolean updateDASHViewerCountLocal(String streamId, int diffCount, long startTime) {
 		boolean result = false;
 		if (streamId != null) {
 			Broadcast broadcast = broadcastMap.get(streamId);
-			if (broadcast != null) {
+			if (broadcast != null && AntMediaApplicationAdapter.isStreaming(broadcast.getStatus()) && broadcast.getStartTime() == startTime) {
 				int dashViewerCount = broadcast.getDashViewerCount();
 				dashViewerCount += diffCount;
 

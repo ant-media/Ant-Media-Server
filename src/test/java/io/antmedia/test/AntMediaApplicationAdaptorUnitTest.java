@@ -864,14 +864,18 @@ public class AntMediaApplicationAdaptorUnitTest {
 		broadcast.setUpdateTime(System.currentTimeMillis());
 		dataStore.save(broadcast);
 
-		//the end write is refused, another node holds the source: nothing written or announced, local cleanup still runs
+		//the end write is refused, another node holds the source: nothing written or announced, the viewer maps are kept because the stream did not end
 		spyAdaptor.closeBroadcast("streamId", null, null, update -> false);
+		verify(spyAdaptor, never()).resetHLSStats("streamId");
+		verify(spyAdaptor, never()).resetDASHStats("streamId");
 		verify(spyAdaptor, never()).notifyHook(any(), any(), any(), eq(AntMediaApplicationAdapter.HOOK_ACTION_END_LIVE_STREAM), any(), any(), any(), any(), any(), any(), any());
 		verify(streamListener, times(1)).streamFinished(any());
 		assertEquals(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING, dataStore.get("streamId").getStatus());
 
 		//the end write is done by the caller and announced
 		spyAdaptor.closeBroadcast("streamId", null, null, update -> dataStore.updateBroadcastFields("streamId", update));
+		verify(spyAdaptor, times(1)).resetHLSStats("streamId");
+		verify(spyAdaptor, times(1)).resetDASHStats("streamId");
 		verify(spyAdaptor, times(1)).notifyHook(eq(hookURL), eq("streamId"), any(), eq(AntMediaApplicationAdapter.HOOK_ACTION_END_LIVE_STREAM), any(), any(), any(), any(), any(), any(), any());
 		assertEquals(IAntMediaStreamHandler.BROADCAST_STATUS_FINISHED, dataStore.get("streamId").getStatus());
 	}

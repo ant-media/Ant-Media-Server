@@ -1146,6 +1146,14 @@ public class MongoStore extends DataStore {
 			updates.add(set(WEBRTC_VIEWER_COUNT, broadcast.getWebRTCViewerCount()));
 		}
 
+		if (broadcast.getHlsViewerCount() != null) {
+			updates.add(set(HLS_VIEWER_COUNT, broadcast.getHlsViewerCount()));
+		}
+
+		if (broadcast.getDashViewerCount() != null) {
+			updates.add(set(DASH_VIEWER_COUNT, broadcast.getDashViewerCount()));
+		}
+
 		if (broadcast.getHlsViewerLimit() != null) {
 			updates.add(set("hlsViewerLimit", broadcast.getHlsViewerLimit()));
 		}
@@ -1285,22 +1293,22 @@ public class MongoStore extends DataStore {
 	 * {@inheritDoc}
 	 */
 	@Override
-	public boolean updateHLSViewerCountLocal(String streamId, int diffCount) {
+	public boolean updateHLSViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 		boolean result = false;
 		synchronized(broadcastLock) {
 			try {
-				String cacheKey = getBroadcastCacheKey(streamId);
-				Broadcast cachedBroadcast = getBroadcastCache().get(cacheKey, Broadcast.class);
-
-				if(cachedBroadcast != null) {
-					cachedBroadcast.setHlsViewerCount(cachedBroadcast.getHlsViewerCount() + diffCount);
-				}
-
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId));
+				// only while streaming, so a late diff can't follow closeBroadcast's reset
+				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId), Filters.eq(START_TIME, broadcastStartTime),
+						Filters.in(STATUS, List.of(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING, IAntMediaStreamHandler.BROADCAST_STATUS_PREPARING)));
 				UpdateResult queryResult = query.update(inc(HLS_VIEWER_COUNT, diffCount)).execute();
 
 				result = queryResult.getMatchedCount() == 1;
+
+				Broadcast cachedBroadcast = getBroadcastCache().get(getBroadcastCacheKey(streamId), Broadcast.class);
+				if(result && cachedBroadcast != null) {
+					cachedBroadcast.setHlsViewerCount(cachedBroadcast.getHlsViewerCount() + diffCount);
+				}
 
 			} catch (Exception e) {
 				logger.error(e.getMessage());
@@ -1314,21 +1322,21 @@ public class MongoStore extends DataStore {
 	 * {@inheritDoc}
 	 */
 	@Override
-	public boolean updateDASHViewerCountLocal(String streamId, int diffCount) {
+	public boolean updateDASHViewerCountLocal(String streamId, int diffCount, long broadcastStartTime) {
 		long startTime = System.nanoTime();
 		boolean result = false;
 		synchronized(broadcastLock) {
 			try {
-				String cacheKey = getBroadcastCacheKey(streamId);
-				Broadcast cachedBroadcast = getBroadcastCache().get(cacheKey, Broadcast.class);
-
-				if(cachedBroadcast != null) {
-					cachedBroadcast.setDashViewerCount(cachedBroadcast.getDashViewerCount() + diffCount);
-				}
-
-				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId));
+				// only while streaming, so a late diff can't follow closeBroadcast's reset
+				Query<Broadcast> query = datastore.find(Broadcast.class).filter(Filters.eq(STREAM_ID, streamId), Filters.eq(START_TIME, broadcastStartTime),
+						Filters.in(STATUS, List.of(IAntMediaStreamHandler.BROADCAST_STATUS_BROADCASTING, IAntMediaStreamHandler.BROADCAST_STATUS_PREPARING)));
 				UpdateResult queryResult = query.update(inc(DASH_VIEWER_COUNT, diffCount)).execute();
 				result = queryResult.getMatchedCount() == 1;
+
+				Broadcast cachedBroadcast = getBroadcastCache().get(getBroadcastCacheKey(streamId), Broadcast.class);
+				if(result && cachedBroadcast != null) {
+					cachedBroadcast.setDashViewerCount(cachedBroadcast.getDashViewerCount() + diffCount);
+				}
 
 			} catch (Exception e) {
 				logger.error(e.getMessage());

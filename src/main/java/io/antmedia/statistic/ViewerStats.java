@@ -56,6 +56,8 @@ public class ViewerStats {
 	Map<String, Map<String, Long>> streamsViewerMap = new ConcurrentHashMap<>();
 	Map<String, String> sessionId2subscriberId = new ConcurrentHashMap<>();
 	Map<String, Integer> increaseCounterMap = new ConcurrentHashMap<>();
+	// streamId -> startTime of the publish session the viewer map and the pending counter belong to
+	Map<String, Long> sessionStartTimeMap = new ConcurrentHashMap<>();
 	// edge sessions pulling streams from this node -> last request time
 	Map<String, Long> edgeSessionMap = new ConcurrentHashMap<>();
 
@@ -75,8 +77,7 @@ public class ViewerStats {
 		//do not block the thread, run in vertx event queue 
 		runOnStatsContext(h -> {
 			//no explicit lock is needed here, runOnStatsContext serializes every viewer map mutation
-			//on a single context, the maps are concurrent and the counter is updated atomically so the
-			//periodic update process running on another context cannot lose an increment
+			//and the periodic update process on a single context
 			Map<String, Long> viewerMap = streamsViewerMap.computeIfAbsent(streamId, key -> new ConcurrentHashMap<>());
 
 			if (!viewerMap.containsKey(sessionId)) 
@@ -137,28 +138,34 @@ public class ViewerStats {
 	}
 
 	public void resetViewerMap(String streamID, String type) {
-		
-		Iterator<Entry<String, Long>> viewerIterator;
-		Map<String, Long> viewerMapEntry = streamsViewerMap.get(streamID);
-		if(viewerMapEntry != null) {
-			// remove all the subscribers associated with the sessions in the stream 
-			viewerIterator = viewerMapEntry.entrySet().iterator();
-			while (viewerIterator.hasNext()) {
-				Entry<String, Long> viewer = viewerIterator.next();
-				
-				String sessionId = viewer.getKey();
-				if(sessionId2subscriberId.containsKey(sessionId)) {
-					sessionId2subscriberId.remove(sessionId);					
+		//serialized with registerNewViewer and migrateViewerEntry
+		runOnStatsContext(h -> {
+			//drop pending increments so they are not flushed after the stream is closed
+			increaseCounterMap.remove(streamID);
+			sessionStartTimeMap.remove(streamID);
+
+			Iterator<Entry<String, Long>> viewerIterator;
+			Map<String, Long> viewerMapEntry = streamsViewerMap.get(streamID);
+			if(viewerMapEntry != null) {
+				// remove all the subscribers associated with the sessions in the stream
+				viewerIterator = viewerMapEntry.entrySet().iterator();
+				while (viewerIterator.hasNext()) {
+					Entry<String, Long> viewer = viewerIterator.next();
+
+					String sessionId = viewer.getKey();
+					if(sessionId2subscriberId.containsKey(sessionId)) {
+						sessionId2subscriberId.remove(sessionId);
+					}
 				}
+
+				streamsViewerMap.get(streamID).clear();
+				streamsViewerMap.remove(streamID);
+				logger.info("Reset {} Stream ID: {} removed successfully", type, streamID);
 			}
-			
-			streamsViewerMap.get(streamID).clear();
-			streamsViewerMap.remove(streamID);
-			logger.info("Reset {} Stream ID: {} removed successfully", type, streamID);			
-		}
-		else {
-			logger.info("Reset {} Stream ID: {} remove failed or null", type, streamID);
-		}
+			else {
+				logger.info("Reset {} Stream ID: {} remove failed or null", type, streamID);
+			}
+		});
 	}
 	
 	/**
@@ -310,7 +317,7 @@ public class ViewerStats {
 	 * has to run before the {@link #registerNewViewer(String, String, String)} call issued by the
 	 * same request.
 	 */
-	private void runOnStatsContext(Handler<Void> action) {
+	protected void runOnStatsContext(Handler<Void> action) {
 		if (statsContext != null) {
 			statsContext.runOnContext(action);
 		}
@@ -345,6 +352,13 @@ public class ViewerStats {
 			// This case for the deleted streams(zombi streams)
 			if(broadcast != null) {
 			
+				isBroadcasting = isStreaming(broadcast);
+				//read once, the in-memory store returns the live object and a restart can change it meanwhile
+				long startTime = broadcast.getStartTime();
+				boolean newSession = isBroadcasting && !Long.valueOf(startTime).equals(sessionStartTimeMap.put(streamId, startTime));
+				//viewers not seen since the start of a new session belong to the previous one
+				long expireTime = newSession ? Math.max(now - getTimeoutMS(), startTime) : now - getTimeoutMS();
+
 				int numberOfDecrement = 0;
 				
 				viewerMapEntry = streamViewerEntry.getValue();
@@ -354,7 +368,7 @@ public class ViewerStats {
 				{
 					Entry<String, Long> viewer = viewerIterator.next();
 
-					if (viewer.getValue() < (now - getTimeoutMS())) 
+					if (viewer.getValue() < expireTime) 
 					{
 						// regard it as not a viewer
 						viewerIterator.remove();
@@ -388,11 +402,16 @@ public class ViewerStats {
 
 				}
 				
-				isBroadcasting = isStreaming(broadcast);
-			
 				numberOfDecrement = -1 * numberOfDecrement;
 
 				int numberOfIncrement = getIncreaseCounterMap(streamId);
+				if (newSession) {
+					//the stored count is zero at the start of a session, write all the viewers left
+					increaseCounterMap.remove(streamId);
+					numberOfIncrement = viewerMapEntry.size();
+					numberOfDecrement = 0;
+				}
+
 				if((numberOfIncrement != 0 || numberOfDecrement != 0) && isBroadcasting) {
 					
 					int diffCount = numberOfIncrement + numberOfDecrement;
@@ -400,15 +419,17 @@ public class ViewerStats {
 					logger.info("Update {} viewer in stream ID:{} increment count:{} decrement count:{} diff:{}", type, streamId, numberOfIncrement, numberOfDecrement, diffCount);
 					
 					if(type.equals(ViewerStats.HLS_TYPE)) {
-						getDataStore().updateHLSViewerCount(streamViewerEntry.getKey(), diffCount);
+						getDataStore().updateHLSViewerCount(streamViewerEntry.getKey(), diffCount, startTime);
 					}
 					else {
-						getDataStore().updateDASHViewerCount(streamViewerEntry.getKey(), diffCount);
+						getDataStore().updateDASHViewerCount(streamViewerEntry.getKey(), diffCount, startTime);
 					}
 
-					//subtract what has just been flushed rather than resetting to zero, so an
-					//increment landing while this method runs is not lost
-					increaseCounterMap.merge(streamId, -numberOfIncrement, Integer::sum);
+					if (!newSession) {
+						//subtract what has just been flushed rather than resetting to zero, so an
+						//increment landing while this method runs is not lost
+						increaseCounterMap.merge(streamId, -numberOfIncrement, Integer::sum);
+					}
 				}
 			}
 
@@ -434,6 +455,7 @@ public class ViewerStats {
 				
 				streamIterator.remove();
 				increaseCounterMap.remove(streamId);
+				sessionStartTimeMap.remove(streamId);
 			}
 		}
 		

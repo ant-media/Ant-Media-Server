@@ -39,10 +39,7 @@ public class DashViewerStats extends ViewerStats implements IStreamStats, Applic
 		AntMediaApplicationAdapter adapter = (AntMediaApplicationAdapter)applicationContext.getBean(AntMediaApplicationAdapter.BEAN_NAME);
 		appName = adapter.getScope().getName();
 		
-		vertx.setPeriodic(DEFAULT_TIME_PERIOD_FOR_VIEWER_COUNT, yt-> 
-		{
-			updateViewerCountProcess(DASH_TYPE);
-		});	
+		vertx.setPeriodic(DEFAULT_TIME_PERIOD_FOR_VIEWER_COUNT, yt -> runOnStatsContext(h -> updateViewerCountProcess(DASH_TYPE)));
 	}
 
 }

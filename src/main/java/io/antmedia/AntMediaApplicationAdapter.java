@@ -756,7 +756,8 @@ public class AntMediaApplicationAdapter  extends MultiThreadedApplicationAdapter
 	/**
 	 * @param end saves the finished update instead of the plain write and returns whether it was saved, null for the
 	 * plain write. False means the stream did not end, like a stream source another node took over, so the end hook,
-	 * main track update and ended script are skipped. The local cleanup still runs.
+	 * main track update and ended script are skipped and the HLS/DASH viewer maps are kept. The rest of the local
+	 * cleanup still runs.
 	 */
 	public void closeBroadcast(String streamId, String subscriberId, Map<String, String> parameters, @Nullable Predicate<BroadcastUpdate> end) {
 
@@ -786,11 +787,13 @@ public class AntMediaApplicationAdapter  extends MultiThreadedApplicationAdapter
 					else {
 						ended = end.test(broadcastUpdate);
 					}
-					// This is resets Viewer map in HLS Viewer Stats
-					resetHLSStats(streamId);
+					if (ended) {
+						// This is resets Viewer map in HLS Viewer Stats
+						resetHLSStats(streamId);
 
-					// This is resets Viewer map in DASH Viewer Stats
-					resetDASHStats(streamId);
+						// This is resets Viewer map in DASH Viewer Stats
+						resetDASHStats(streamId);
+					}
 				}
 
 				final String mainTrackId = broadcast.getMainTrackStreamId();
