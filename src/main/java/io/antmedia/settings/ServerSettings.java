@@ -224,8 +224,8 @@ public class ServerSettings implements ApplicationContextAware, Serializable {
 	 * milliseconds. Only sources of applications with streamFetcherRebalanceEnabled move. Used on the leader only.
 	 */
 	@Getter
-	@Value( "${"+SETTINGS_STREAM_SOURCE_REBALANCE_PERIOD_MS+":60000}" )
-	private long streamSourceRebalancePeriodMs = 60000;
+	@Value( "${"+SETTINGS_STREAM_SOURCE_REBALANCE_PERIOD_MS+":11000}" )
+	private long streamSourceRebalancePeriodMs = 11000;
 
 	/**
 	 * The most stream sources one node receives in one rebalance round, every node that needs sources gets up to this
@@ -233,8 +233,8 @@ public class ServerSettings implements ApplicationContextAware, Serializable {
 	 * leader only.
 	 */
 	@Getter
-	@Value( "${"+SETTINGS_STREAM_SOURCE_REBALANCE_BATCH_SIZE+":3}" )
-	private int streamSourceRebalanceBatchSize = 3;
+	@Value( "${"+SETTINGS_STREAM_SOURCE_REBALANCE_BATCH_SIZE+":50}" )
+	private int streamSourceRebalanceBatchSize = 50;
 
 	/**
 	 * Rebalancing stops once the node holding the fewest stream sources holds at least this percent of what the node

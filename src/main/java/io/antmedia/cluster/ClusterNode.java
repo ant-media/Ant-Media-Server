@@ -18,7 +18,7 @@ public class ClusterNode implements Serializable {
 	private static final long serialVersionUID = 1L;
 	public static final String ALIVE = "alive";
 	public static final String DEAD = "dead";
-	public static final long NODE_UPDATE_PERIOD = 5000;
+	public static final long NODE_UPDATE_PERIOD = 2750;
 	private static final String LOAD_KRYO_CONTEXT_KEY = "clusterNodeLoad";
 	
 	@Id

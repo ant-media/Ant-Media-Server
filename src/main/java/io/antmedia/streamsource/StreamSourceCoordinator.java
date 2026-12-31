@@ -67,14 +67,14 @@ public class StreamSourceCoordinator {
 
 	private static final Logger logger = LoggerFactory.getLogger(StreamSourceCoordinator.class);
 
-	private static final long TICK_PERIOD_MS = 5000;
+	private static final long TICK_PERIOD_MS = 2000;
 
 	/** A tick that takes this long logs a warning. 
 	 *  A tick still running when the next one is due makes that one skip. */
-	private static final long SLOW_TICK_MS = 4000;
+	private static final long SLOW_TICK_MS = 1500;
 
 	/** Placements the leader runs at once, so a big failover does not flood the nodes. */
-	private static final int MAX_PLACEMENTS_IN_FLIGHT = 10;
+	private static final int MAX_PLACEMENTS_IN_FLIGHT = 50;
 
 	/** A node that does not answer a claim in this time is skipped. */
 	private static final long NODE_CALL_TIMEOUT_MS = 1500;
