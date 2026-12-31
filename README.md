@@ -1,5 +1,5 @@
 <div align='center'>
-   <a href="https://maven-badges.herokuapp.com/maven-central/io.antmedia/ant-media-server" target="_blank"><img src="https://maven-badges.herokuapp.com/maven-central/io.antmedia/ant-media-server/badge.svg"/></a>
+   <a href="https://central.sonatype.com/artifact/io.antmedia/ant-media-server" target="_blank"><img src="https://img.shields.io/maven-central/v/io.antmedia/ant-media-server"/></a>
    <a href="https://sonarcloud.io/dashboard?id=io.antmedia%3Aant-media-server" target="_blank"><img src="https://sonarcloud.io/api/project_badges/measure?project=io.antmedia%3Aant-media-server&metric=alert_status"/></a>
    <a href="https://app.travis-ci.com/github/ant-media/Ant-Media-Server?serverType=git" target="_blank"><img src="https://app.travis-ci.com/ant-media/Ant-Media-Server.svg?branch=master"/></a>
    <a href="https://linkedin.com/company/antmedia" target="_blank"><img alt="Follow Us on LinkedIn" src="https://img.shields.io/badge/LinkedIn-Follow-black?style=social&logo=linkedin"/></a>
