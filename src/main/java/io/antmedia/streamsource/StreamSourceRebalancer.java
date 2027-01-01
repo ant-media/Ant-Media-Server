@@ -39,7 +39,7 @@ class StreamSourceRebalancer {
 	private static final Logger logger = LoggerFactory.getLogger(StreamSourceRebalancer.class);
 
 	/** After the nodes that may fetch change: the leader places a failover at once, a node that joined starts its applications. */
-	static final long SETTLE_MS = 20000;
+	static final long SETTLE_MS = 10000;
 
 	private final StreamSourceCoordinator coordinator;
 	private final ServerSettings serverSettings;
