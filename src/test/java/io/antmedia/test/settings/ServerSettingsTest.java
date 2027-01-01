@@ -319,8 +319,8 @@ public class ServerSettingsTest {
 	@Test
 	public void testStreamSourceRebalanceSettings() {
 		ServerSettings settings = new ServerSettings();
-		assertEquals(60000, settings.getStreamSourceRebalancePeriodMs());
-		assertEquals(3, settings.getStreamSourceRebalanceBatchSize());
+		assertEquals(11000L, settings.getStreamSourceRebalancePeriodMs());
+		assertEquals(50, settings.getStreamSourceRebalanceBatchSize());
 		assertEquals(80, settings.getStreamSourceBalanceFactorTarget());
 	}
 
