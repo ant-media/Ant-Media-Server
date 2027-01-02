@@ -2,6 +2,9 @@
 	<servers>
 		<server>
 			<id>central</id>
+			<repositoryOrigins>
+				<repositoryOrigin>https://central.sonatype.com</repositoryOrigin>
+			</repositoryOrigins>
 			<username>${env.CI_DEPLOY_USERNAME}</username>
 			<password>${env.CI_DEPLOY_PASSWORD}</password>
 		</server>
