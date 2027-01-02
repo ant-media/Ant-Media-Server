@@ -213,7 +213,8 @@ public class PeerConnectionFactory {
     }
 
     public Builder setVideoDecoderFactory(VideoDecoderFactory videoDecoderFactory) {
-      this.videoDecoderFactory = videoDecoderFactory;
+      this.videoDecoderFactory =
+          videoDecoderFactory == null ? null : new BaselineH264DecoderFactory(videoDecoderFactory);
       return this;
     }
 
